@@ -359,3 +359,21 @@ tbody tr { animation: fadeUp .4s var(--ease) both; }
 .upi-pay input[name=utr] { letter-spacing: .12em; font-size: 18px; }
 .st-pending, .st-created { background: color-mix(in srgb, #f5a524 20%, transparent); color: #c27c00; }
 .notice { border-left: 5px solid #f5a524; }
+
+/* Quick "Get coins" popup, tip amounts, wallet how-to */
+.buy-why { background: color-mix(in srgb, #f5a524 16%, transparent); border-radius: 12px; padding: 10px 14px; margin-bottom: 8px; }
+.modal .pay-methods { display: grid; gap: 8px; margin-top: 8px; }
+.qpacks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 8px; }
+.qpack { position: relative; display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 16px 10px 12px; border-radius: 14px; border: 2px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; cursor: pointer; transition: all .2s; }
+.qpack b { font-size: 18px; }
+.qpack:hover { border-color: var(--green); transform: translateY(-2px); }
+.qpack.fit { border-color: var(--green); background: color-mix(in srgb, var(--green) 10%, var(--card)); }
+.qpack .ptag { top: -9px; }
+.tip-amts { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip-btn { padding: 8px 14px; border-radius: 99px; border: 2px solid var(--line); background: var(--bg); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; }
+.chip-btn.active, .chip-btn:hover { border-color: var(--pink); }
+.howto { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+.howto div { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; font-size: 13px; display: flex; gap: 10px; align-items: center; }
+.howto b { flex: none; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--green); color: #fff; }
+.pill .plus { margin-left: 2px; color: var(--green); font-weight: 800; }
+@media (max-width: 640px) { .howto { grid-template-columns: 1fr; } }

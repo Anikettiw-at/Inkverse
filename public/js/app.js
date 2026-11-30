@@ -21,7 +21,7 @@ async function api(path, { method = 'GET', body, form } = {}) {
   return data;
 }
 function toast(msg, type = '') { const t = document.createElement('div'); t.className = 'toast ' + type; t.textContent = msg; $('#toasts').append(t); setTimeout(() => { t.style.transition = 'all .4s'; t.style.opacity = 0; t.style.transform = 'translateX(100%)'; setTimeout(() => t.remove(), 400); }, 3800); }
-const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { toast(e.message, 'err'); } };
+const guard = fn => async (...a) => { try { return await fn(...a); } catch (e) { if (e.status === 402 && /enough coins/i.test(e.message) && typeof buyCoins === 'function') return buyCoins({ reason: 'You don’t have enough coins for that.' }); toast(e.message, 'err'); } };
 function coinBurst(x, y) { for (let i = 0; i < 9; i++) { const c = document.createElement('div'); c.className = 'coin-burst'; c.textContent = '🪙'; c.style.left = x + 'px'; c.style.top = y + 'px'; c.style.setProperty('--dx', (Math.random() * 240 - 120) + 'px'); c.style.setProperty('--dy', (-60 - Math.random() * 160) + 'px'); document.body.append(c); setTimeout(() => c.remove(), 1000); } }
 
 // ---------------- reveal-on-scroll ----------------
@@ -61,7 +61,7 @@ function renderNav() {
     <div class="nav-right">
       <form class="search" id="sform"><input id="q" type="search" placeholder="Search comics & novels" aria-label="Search"></form>
       <button class="pill" id="theme" title="Toggle theme" aria-label="Toggle theme">🌓</button>
-      ${u ? `<a class="pill" href="#/wallet" title="Wallet">🪙 <span>${u.coins}</span></a>
+      ${u ? `<a class="pill" href="#/wallet" title="Wallet — buy coins">🪙 <span>${u.coins}</span><b class="plus" aria-label="Buy coins">＋</b></a>
         <button class="pill" id="bell" aria-label="Notifications">🔔${unread ? `<span class="badge">${unread}</span>` : ''}</button>
         <button class="pill" id="me">${esc(u.username)} <span class="lbl muted">▾</span></button>` : `<button class="btn small" id="login">Log in / Sign up</button>`}
     </div>`;
@@ -225,8 +225,21 @@ on(/^\/series\/(\d+)$/, async m => {
     $('#fo', v).onclick = guard(async () => { if (!needLogin()) return; const r = await api(`/series/${s.id}/follow`, { method: 'POST' }); $('#fo').textContent = r.on ? '✓ Following' : '＋ Follow'; $('#fo').classList.toggle('on', r.on); $('#fl').textContent = +$('#fl').textContent + (r.on ? 1 : -1); toast(r.on ? "You'll be notified of new chapters" : 'Unfollowed', 'ok'); });
     $('#li', v).onclick = guard(async () => { if (!needLogin()) return; const r = await api(`/series/${s.id}/like`, { method: 'POST' }); $('#li').textContent = r.on ? '❤️ Liked' : '🤍 Like'; $('#li').classList.toggle('on', r.on); $('#lk').textContent = +$('#lk').textContent + (r.on ? 1 : -1); });
     $$('#stars button', v).forEach(b => b.onclick = guard(async () => { if (!needLogin()) return; await api(`/series/${s.id}/rate`, { method: 'POST', body: { stars: b.dataset.s } }); $$('#stars button').forEach(x => x.classList.toggle('on', +x.dataset.s <= +b.dataset.s)); toast('Thanks for rating!', 'ok'); }));
-    $('#tip', v).onclick = e => { if (!needLogin()) return; const { clientX: x, clientY: y } = e; modal(`<h2>Tip ${esc(s.creator)}</h2><p class="muted">The creator receives <b>${S.cfg.creatorShareTip * 100}%</b> of your tip. You have 🪙 ${S.user.coins}.</p><form class="form" id="tf" style="margin-top:14px"><label>Coins<select name="coins"><option>10</option><option>50</option><option>100</option><option>500</option></select></label><button class="btn pink">Send tip</button></form>`, (mm, close) => {
-      $('#tf', mm).onsubmit = guard(async ev => { ev.preventDefault(); const r = await api('/tip', { method: 'POST', body: { series_id: s.id, coins: $('select', mm).value } }); S.user.coins = r.coins; renderNav(); close(); coinBurst(x, y); toast('Tip sent — you made their day! 🎉', 'ok'); }); }); };
+    const tipModal = (x, y, amount = 50) => modal(`<h2>Tip ${esc(s.creator)}</h2><p class="muted">The creator receives <b>${S.cfg.creatorShareTip * 100}%</b> of your tip. You have <b>🪙 ${S.user.coins}</b>.</p>
+      <form class="form" id="tf" style="margin-top:14px"><div class="tip-amts">${[10, 50, 100, 500].map(n => `<button type="button" class="chip-btn" data-n="${n}">🪙 ${n}</button>`).join('')}</div>
+      <label>Coins<input name="coins" type="number" min="10" max="5000" value="${amount}" required></label>
+      <p class="err-text" id="short" hidden></p><button class="btn pink" id="tsend">Send tip</button></form>`, (mm, close) => {
+      const inp = $('input[name=coins]', mm), btn = $('#tsend', mm), short = $('#short', mm);
+      const sync = () => { const n = parseInt(inp.value, 10) || 0, lack = n - S.user.coins;
+        $$('.chip-btn', mm).forEach(b => b.classList.toggle('active', +b.dataset.n === n));
+        short.hidden = lack <= 0; short.textContent = lack > 0 ? `Not enough coins — you need 🪙 ${lack} more.` : '';
+        btn.textContent = lack > 0 ? '🪙 Buy coins to tip' : `Send 🪙 ${n} tip`; };
+      $$('.chip-btn', mm).forEach(b => b.onclick = () => { inp.value = b.dataset.n; sync(); });
+      inp.oninput = sync; sync();
+      $('#tf', mm).onsubmit = guard(async ev => { ev.preventDefault(); const n = parseInt(inp.value, 10);
+        if (n > S.user.coins) { close(); return buyCoins({ need: n - S.user.coins, reason: `Your tip is 🪙 ${n}.`, onPaid: () => tipModal(x, y, n) }); }
+        const r = await api('/tip', { method: 'POST', body: { series_id: s.id, coins: n } }); S.user.coins = r.coins; renderNav(); close(); coinBurst(x, y); toast('Tip sent — you made their day! 🎉', 'ok'); }); });
+    $('#tip', v).onclick = e => { if (needLogin()) tipModal(e.clientX, e.clientY); };
     $('#rep', v).onclick = () => { if (!needLogin()) return; reportModal('series', s.id); };
     $('#newch', v).onclick = () => { if (needLogin()) channelModal(s.id); };
   } };
@@ -250,8 +263,15 @@ on(/^\/read\/(\d+)$/, async m => {
     ${c.prev ? `<a class="btn ghost small" href="#/read/${c.prev}">‹ Prev</a>` : ''}${c.next ? `<a class="btn small" href="#/read/${c.next}">Next ›</a>` : ''}</span></div>`;
   if (c.locked) {
     const html = `${nav}<div class="paywall card"><div class="big">🔒</div><h2 class="display" style="font-size:34px">Early-access chapter</h2><p class="muted" style="margin:10px 0 18px">Unlock for <b>🪙 ${c.price_coins}</b> to read now${c.free_at ? `, or wait — it becomes free on <b>${new Date(c.free_at).toLocaleDateString()}</b>` : ''}. ${S.cfg.creatorShareUnlockPct}% supports the creator directly.</p>
-    <button class="btn" id="unlock">Unlock for 🪙 ${c.price_coins}</button> <a class="btn ghost" href="#/wallet">Get coins</a></div>`;
-    return { html, mount(v) { $('#unlock', v).onclick = guard(async e => { if (!needLogin()) return; const { clientX: x, clientY: y } = e; const r = await api(`/chapters/${c.id}/unlock`, { method: 'POST' }); S.user.coins = r.coins ?? S.user.coins; coinBurst(x, y); toast('Unlocked! Enjoy ✨', 'ok'); setTimeout(route, 500); }); } };
+    ${S.user ? `<p class="muted" style="margin:-8px 0 14px">You have <b>🪙 ${S.user.coins}</b>${S.user.coins < c.price_coins ? ` — need <b>${c.price_coins - S.user.coins}</b> more` : ''}</p>` : ''}
+    <button class="btn" id="unlock">${S.user && S.user.coins < c.price_coins ? `Buy coins & unlock` : `Unlock for 🪙 ${c.price_coins}`}</button> <button class="btn ghost" id="getc">Get coins</button></div>`;
+    return { html, mount(v) {
+      const unlock = guard(async (x, y) => {
+        if (S.user.coins < c.price_coins) return buyCoins({ need: c.price_coins - S.user.coins, reason: `This chapter costs 🪙 ${c.price_coins}.`, onPaid: () => unlock(innerWidth / 2, innerHeight / 2) });
+        const r = await api(`/chapters/${c.id}/unlock`, { method: 'POST' }); S.user.coins = r.coins ?? S.user.coins; renderNav(); coinBurst(x, y); toast('Unlocked! Enjoy ✨', 'ok'); setTimeout(route, 500); });
+      $('#unlock', v).onclick = e => { if (needLogin()) unlock(e.clientX, e.clientY); };
+      $('#getc', v).onclick = () => buyCoins({ onPaid: route });
+    } };
   }
   const comments = await api(`/chapters/${c.id}/comments`);
   const body = c.type === 'novel' ? `<article class="novel-body">${(c.content || '').split(/\n{2,}/).map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}</article>`
@@ -350,23 +370,24 @@ const GW_ICON = { upi: '📱', razorpay: '🇮🇳', stripe: '💳', demo: '🧪
 function loadScript(src) {
   return new Promise((ok, no) => { if ([...document.scripts].some(s => s.src === src)) return ok(); const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Could not load the payment window. Check your connection.')); document.head.append(s); });
 }
-async function paymentDone(order, coins, at) {
+async function paymentDone(order, coins, at, onPaid) {
   if (coins !== undefined) S.user.coins = coins; renderNav();
   if (at) coinBurst(at.x, at.y);
   toast(`Payment successful — ${order.coins + order.bonus_coins} coins added 🪙`, 'ok');
+  if (onPaid) return setTimeout(onPaid, 500);
   setTimeout(() => { location.hash = '#/receipt/' + order.id; }, 600);
 }
-const startCheckout = guard(async ({ pack, gateway, coupon, at }) => {
+const startCheckout = guard(async ({ pack, gateway, coupon, at, onPaid }) => {
   if (!needLogin()) return;
   const r = await api('/pay/orders', { method: 'POST', body: { pack, gateway, coupon: coupon || undefined } });
   if (r.url) { location.href = r.url; return; }                       // Stripe hosted checkout
   if (r.upi) return upiCheckout(r.order, r.upi);                     // UPI QR (manual verification)
-  if (r.demo) return demoCheckout(r.order, at);                      // sandbox
+  if (r.demo) return demoCheckout(r.order, at, onPaid);              // sandbox
   await loadScript('https://checkout.razorpay.com/v1/checkout.js');  // Razorpay (UPI / cards / netbanking / wallets)
   let settled = false;
   const rzp = new window.Razorpay({ ...r.razorpay, theme: { color: '#00d564' }, retry: { enabled: true },
     handler: guard(async resp => { settled = true; toast('Verifying payment…');
-      const v = await api('/pay/razorpay/verify', { method: 'POST', body: { order_id: r.order.id, ...resp } }); paymentDone(v.order, v.coins, at); }),
+      const v = await api('/pay/razorpay/verify', { method: 'POST', body: { order_id: r.order.id, ...resp } }); paymentDone(v.order, v.coins, at, onPaid); }),
     modal: { ondismiss: () => { if (!settled) api(`/pay/orders/${r.order.id}/cancel`, { method: 'POST', body: { reason: 'Checkout closed' } }).catch(() => {}); } } });
   rzp.on('payment.failed', resp => toast('Payment failed: ' + (resp.error?.description || 'please try another method'), 'err'));
   rzp.open();
@@ -404,8 +425,28 @@ function upiCheckout(order, upi) {
     });
   });
 }
+// Quick top-up popup used by unlock / tip / gift: pick a payment method and a pack without leaving the page.
+function buyCoins({ need = 0, reason = '', onPaid } = {}) {
+  if (!needLogin()) return;
+  const gws = S.cfg.gateways || [];
+  if (!gws.length) return toast('Coin purchases are not enabled yet.', 'err');
+  let gw = gws.find(g => g.id === localStorage.getItem('iv_gw')) || gws[0];
+  const packs = S.cfg.coinPacks, fit = packs.find(p => p.coins >= need) || packs[packs.length - 1];
+  const packsHtml = () => packs.map(pk => { const pr = packPrice(pk, gw); return `<button type="button" class="qpack ${need && pk === fit ? 'fit' : ''}" data-p="${pk.id}">${need && pk === fit ? '<span class="ptag">✓ Enough</span>' : pk.tag ? `<span class="ptag">${pk.tag}</span>` : ''}<b>🪙 ${pk.coins}</b><span>${fmtAmt(pr.amount, pr.currency)}</span></button>`; }).join('');
+  modal(`<h2>🪙 Get coins</h2>
+    ${reason || need ? `<p class="buy-why">${esc(reason)}${need ? ` You need <b>🪙 ${need}</b> more.` : ''}</p>` : ''}
+    <p class="muted">You have <b>🪙 ${S.user.coins}</b>.${onPaid ? ' After payment you go right back to what you were doing.' : ''}</p>
+    <b style="display:block;margin-top:14px">1. Pay with</b><div class="pay-methods">${gws.map(g => `<button type="button" class="pm ${g.id === gw.id ? 'active' : ''}" data-g="${g.id}"><span>${GW_ICON[g.id] || '💳'}</span><span><b>${esc(g.provider)}</b><small>${esc(g.label)}</small></span></button>`).join('')}</div>
+    <b style="display:block;margin-top:14px">2. Pick a pack</b><div class="qpacks" id="qp">${packsHtml()}</div>
+    <p class="muted" style="font-size:12px;margin-top:12px">Have a coupon? Use it on the <a href="#/wallet">Wallet</a> page.</p>`, (m, close) => {
+    const bind = () => $$('.qpack', m).forEach(b => b.onclick = e => { close(); startCheckout({ pack: b.dataset.p, gateway: gw.id, at: { x: e.clientX || innerWidth / 2, y: e.clientY || innerHeight / 2 }, onPaid }); });
+    bind();
+    $$('.pm', m).forEach(b => b.onclick = () => { gw = gws.find(g => g.id === b.dataset.g); try { localStorage.setItem('iv_gw', gw.id); } catch {} $$('.pm', m).forEach(x => x.classList.toggle('active', x === b)); $('#qp', m).innerHTML = packsHtml(); bind(); });
+    $('a[href="#/wallet"]', m).onclick = close;
+  });
+}
 const resumeUpi = guard(async id => { const r = await api(`/pay/orders/${encodeURIComponent(id)}/upi`); upiCheckout(r.order, r.upi); });
-function demoCheckout(order, at) {
+function demoCheckout(order, at, onPaid) {
   const amt = fmtAmt(order.amount, order.currency);
   modal(`<div class="demo-pay"><div class="row" style="justify-content:space-between"><b>🧪 InkVerse Sandbox Pay</b><small class="muted">${esc(order.id)}</small></div>
     <div class="amt">${amt}</div><p class="muted" style="margin-top:-6px">${order.coins}${order.bonus_coins ? ` + ${order.bonus_coins} bonus` : ''} coins · no real money is charged</p>
@@ -422,7 +463,7 @@ function demoCheckout(order, at) {
     const go = outcome => guard(async e => {
       e.preventDefault(); const btn = $('#pay', m); btn.disabled = true; btn.innerHTML = '<span class="spin"></span> Processing…';
       await new Promise(r => setTimeout(r, 900));
-      try { const r = await api('/pay/demo/confirm', { method: 'POST', body: { order_id: order.id, outcome } }); done = true; close(); paymentDone(r.order, r.coins, at); }
+      try { const r = await api('/pay/demo/confirm', { method: 'POST', body: { order_id: order.id, outcome } }); done = true; close(); paymentDone(r.order, r.coins, at, onPaid); }
       catch (err) { done = true; close(); toast(err.message, 'err'); route(); }
     });
     $('#dp', m).onsubmit = go('success'); $('#fail', m).onclick = go('fail');
@@ -436,6 +477,7 @@ function giftModal() {
     <label>Coins (${S.cfg.giftMin}–${S.cfg.giftMax}, you have 🪙 ${S.user.coins})<input name="coins" type="number" min="${S.cfg.giftMin}" max="${S.cfg.giftMax}" value="50" required></label>
     <label>Message (optional)<input name="message" maxlength="140" placeholder="Enjoy the next chapter!"></label><button class="btn">Send gift</button></form>`, (m, close) => {
     $('#gf', m).onsubmit = guard(async e => { e.preventDefault(); const f = Object.fromEntries(new FormData(e.target));
+      if (+f.coins > S.user.coins) { close(); return buyCoins({ need: f.coins - S.user.coins, reason: `Your gift is 🪙 ${f.coins}.`, onPaid: giftModal }); }
       if (!confirm(`Send ${f.coins} coins to ${f.to}?`)) return;
       const r = await api('/wallet/gift', { method: 'POST', body: f }); S.user.coins = r.coins; close(); toast(`Sent ${f.coins} coins to ${f.to} 🎁`, 'ok'); renderNav(); route(); });
   });
@@ -452,6 +494,7 @@ on(/^\/wallet$/, async (m, p) => {
     <div><b>Pay with</b><div class="pay-methods" role="radiogroup">${gws.map(g => `<button class="pm ${g.id === gw.id ? 'active' : ''}" data-g="${g.id}" role="radio" aria-checked="${g.id === gw.id}"><span>${GW_ICON[g.id] || '💳'}</span><span><b>${esc(g.provider)}</b><small>${esc(g.label)} · ${g.currency}</small></span></button>`).join('')}</div></div>
     <form class="row" id="cpf" style="gap:8px;align-self:flex-end"><input name="code" placeholder="Coupon code" maxlength="20" style="padding:10px 14px;border-radius:99px;border:1px solid var(--line);background:var(--bg);text-transform:uppercase;width:150px"><button class="btn small ghost">Apply</button></form></div>
     <p class="muted" id="cpn" style="margin-top:8px;font-size:13px"></p></div>
+  <div class="howto"><div><b>1</b>Choose how to pay</div><div><b>2</b>Tap a coin pack</div><div><b>3</b>Coins land in your wallet — unlock chapters & tip creators</div></div>
   <p class="muted" style="margin-bottom:16px">Coins unlock early-access chapters and tip creators. <b>${S.cfg.creatorShareUnlockPct}%</b> of what you spend on unlocks goes to the creator. 🔒 Payments are processed by the provider — InkVerse never sees your card or UPI PIN.</p>
   <div class="packs" id="packs">${packsHtml()}</div>` : '<div class="card"><b>Coin purchases are not enabled yet.</b></div>'}
   <div class="card ref-card"><div><h3>👥 Invite friends, earn ${ref.bonus} coins each</h3><p class="muted">When a friend signs up with your link and makes their first purchase, you <b>both</b> get 🪙 ${ref.bonus}.</p></div>
