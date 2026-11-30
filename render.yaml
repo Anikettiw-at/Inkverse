@@ -47,8 +47,8 @@ services:
         value: pt5602238@okaxis
       - key: UPI_NAME
         value: Aniket Tiwari
-      - key: DEMO_PAYMENTS         # false = hide the fake sandbox checkout now that real UPI is on
-        value: "false"
+      - key: DEMO_PAYMENTS         # true = also show "Demo checkout (no real money)" so anyone can try buying coins
+        value: "true"
       - key: DEMO_CURRENCY
         value: INR
       - key: BUSINESS_NAME
