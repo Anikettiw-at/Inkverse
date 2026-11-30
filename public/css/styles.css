@@ -342,3 +342,20 @@ tbody tr { animation: fadeUp .4s var(--ease) both; }
   .nav-links.open { display: flex; flex-direction: column; position: absolute; top: var(--nav-h); left: 0; right: 0; background: var(--card); padding: 12px; border-bottom: 1px solid var(--line); animation: fadeUp .3s var(--ease); }
   .burger { display: inline-flex; }
 }
+
+/* UPI QR checkout */
+.upi-pay { position: relative; }
+.upi-pay .x { position: absolute; top: -12px; right: -12px; border: 0; background: none; color: var(--muted); font-size: 18px; cursor: pointer; padding: 6px; }
+.upi-head { display: flex; gap: 10px; align-items: center; }
+.upi-head > span { font-size: 28px; }
+.upi-head small { display: block; }
+.upi-pay .amt { font: 44px 'Bangers'; letter-spacing: .03em; margin-top: 10px; }
+.upi-steps { padding-left: 20px; display: grid; gap: 14px; margin-top: 12px; }
+.upi-steps li > small { display: block; margin-top: 6px; font-size: 12px; }
+.upi-qr { display: flex; flex-direction: column; align-items: center; gap: 6px; margin: 10px 0; padding: 14px; background: #fff; color: #111; border-radius: 16px; width: fit-content; }
+.upi-qr img { width: min(220px, 60vw); height: auto; display: block; }
+.upi-actions { gap: 8px; flex-wrap: wrap; }
+.upi-pay .form { margin-top: 8px; }
+.upi-pay input[name=utr] { letter-spacing: .12em; font-size: 18px; }
+.st-pending, .st-created { background: color-mix(in srgb, #f5a524 20%, transparent); color: #c27c00; }
+.notice { border-left: 5px solid #f5a524; }

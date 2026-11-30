@@ -2,12 +2,15 @@
 //
 //   Razorpay  (India: UPI, cards, netbanking, wallets — INR)  RAZORPAY_KEY_ID + RAZORPAY_KEY_SECRET (+ RAZORPAY_WEBHOOK_SECRET)
 //   Stripe    (international cards — USD)                       STRIPE_SECRET_KEY + STRIPE_WEBHOOK_SECRET
+//   UPI QR    (India: any UPI app pays your own UPI ID directly — INR)  UPI_ID (+ UPI_NAME). Buyer submits the UTR,
+//             an admin checks it against the bank/UPI app and approves -> coins are credited.
 //   Demo      (sandbox, no real money; on when no real gateway is configured, off with DEMO_PAYMENTS=false)
 //
 // Flow:  POST /api/pay/orders  -> order row (amount computed on the server, never trusted from the client)
 //        -> provider checkout -> signed confirmation (Razorpay handler signature / webhook, Stripe webhook, demo confirm)
 //        -> fulfil(): marks the order paid exactly once and credits coins (+ coupon bonus, + referral reward).
 const crypto = require('crypto');
+const QRCode = require('qrcode');
 const express = require('express');
 const { db, RULES } = require('./db');
 
@@ -17,9 +20,11 @@ const HOUR = 3600_000;
 // ---------- configuration ----------
 const rzpOn = () => !!(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
 const stripeOn = () => !!process.env.STRIPE_SECRET_KEY;
-const demoOn = () => process.env.DEMO_PAYMENTS === 'true' || (process.env.DEMO_PAYMENTS !== 'false' && !rzpOn() && !stripeOn());
+const upiOn = () => /^[\w.-]{2,}@[a-zA-Z][\w.-]*$/.test(process.env.UPI_ID || '');
+const demoOn = () => process.env.DEMO_PAYMENTS === 'true' || (process.env.DEMO_PAYMENTS !== 'false' && !rzpOn() && !stripeOn() && !upiOn());
 function enabledGateways() {
   const g = [];
+  if (upiOn()) g.push({ id: 'upi', label: 'Scan QR · GPay, PhonePe, Paytm, any UPI app', currency: 'INR', provider: 'UPI' });
   if (rzpOn()) g.push({ id: 'razorpay', label: 'UPI · Cards · Netbanking', currency: 'INR', provider: 'Razorpay' });
   if (stripeOn()) g.push({ id: 'stripe', label: 'International card', currency: 'USD', provider: 'Stripe' });
   if (demoOn()) g.push({ id: 'demo', label: 'Demo checkout (no real money)', currency: demoCurrency(), provider: 'Sandbox' });
@@ -27,7 +32,7 @@ function enabledGateways() {
 }
 const demoCurrency = () => (process.env.DEMO_CURRENCY || 'INR').toUpperCase() === 'USD' ? 'USD' : 'INR';
 function priceFor(pack, gateway) {
-  const cur = gateway === 'razorpay' ? 'INR' : gateway === 'stripe' ? 'USD' : demoCurrency();
+  const cur = gateway === 'razorpay' || gateway === 'upi' ? 'INR' : gateway === 'stripe' ? 'USD' : demoCurrency();
   return cur === 'INR' ? { amount: pack.paise, currency: 'INR' } : { amount: pack.cents, currency: 'USD' };
 }
 const fmtMoney = (amount, currency) => (currency === 'INR' ? '₹' : '$') + (amount / 100).toFixed(2);
@@ -74,12 +79,12 @@ function fulfil(orderId, { paymentId, amount, currency } = {}) {
       console.error('Payment rejected (amount mismatch):', o.id, amount, currency);
       return { ok: false, reason: 'amount mismatch' };
     }
-    const upd = db.prepare("UPDATE orders SET status='paid', paid_at=?, gateway_payment_id=COALESCE(?, gateway_payment_id), failure=NULL WHERE id=? AND status IN ('created','failed')").run(now(), paymentId || null, o.id);
+    const upd = db.prepare("UPDATE orders SET status='paid', paid_at=?, gateway_payment_id=COALESCE(?, gateway_payment_id), failure=NULL WHERE id=? AND status IN ('created','failed','pending')").run(now(), paymentId || null, o.id);
     if (!upd.changes) return { ok: true, duplicate: true, order: o };
     const total = o.coins + o.bonus_coins;
     db.prepare('UPDATE users SET coins=coins+? WHERE id=?').run(total, o.user_id);
     db.prepare('INSERT INTO transactions(user_id,type,coins,cents,note,created_at) VALUES(?,?,?,?,?,?)').run(o.user_id, 'purchase', total, o.currency === 'USD' ? o.amount : 0,
-      `${o.gateway === 'demo' ? 'Demo' : o.gateway[0].toUpperCase() + o.gateway.slice(1)} ${fmtMoney(o.amount, o.currency)} · ${o.id}${o.bonus_coins ? ` · +${o.bonus_coins} bonus (${o.coupon})` : ''}`, now());
+      `${o.gateway === 'demo' ? 'Demo' : o.gateway === 'upi' ? 'UPI' : o.gateway[0].toUpperCase() + o.gateway.slice(1)} ${fmtMoney(o.amount, o.currency)} · ${o.id}${o.bonus_coins ? ` · +${o.bonus_coins} bonus (${o.coupon})` : ''}`, now());
     db.prepare('INSERT INTO notifications(user_id,text,link,created_at) VALUES(?,?,?,?)').run(o.user_id, `Payment successful: ${total} coins added. Receipt ${o.id}.`, `#/receipt/${o.id}`, now());
     if (o.coupon) {
       db.prepare('UPDATE coupons SET uses=uses+1 WHERE code=?').run(o.coupon);
@@ -122,6 +127,24 @@ async function refund(orderId) {
     db.prepare('INSERT INTO notifications(user_id,text,link,created_at) VALUES(?,?,?,?)').run(o.user_id, `Your payment ${o.id} (${fmtMoney(o.amount, o.currency)}) was refunded.`, `#/receipt/${o.id}`, now());
     return { coinsRemoved: take, shortfall: total - take };
   })();
+}
+
+// ---------- UPI QR (manual verification) ----------
+// upi://pay deep link with the payee, the exact amount and the order id as the note, so the buyer can't mistype it.
+function upiLink(o) {
+  const q = new URLSearchParams({ pa: process.env.UPI_ID, pn: process.env.UPI_NAME || process.env.BUSINESS_NAME || 'InkVerse', am: (o.amount / 100).toFixed(2), cu: 'INR', tn: `InkVerse ${o.id}` });
+  return 'upi://pay?' + q.toString().replace(/\+/g, '%20');
+}
+async function upiCheckout(o) {
+  const uri = upiLink(o);
+  const qr = await QRCode.toString(uri, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+  return { vpa: process.env.UPI_ID, name: process.env.UPI_NAME || process.env.BUSINESS_NAME || 'InkVerse', uri, qr: 'data:image/svg+xml;base64,' + Buffer.from(qr).toString('base64') };
+}
+function notifyAdmins(text, link) {
+  const ins = db.prepare('INSERT INTO notifications(user_id,text,link,created_at) VALUES(?,?,?,?)');
+  for (const a of db.prepare("SELECT id FROM users WHERE role='admin'").all()) ins.run(a.id, text, link, now());
+  const to = process.env.PAYMENT_ALERT_EMAIL || process.env.ADMIN_EMAIL;
+  if (to) require('./account').sendMail({ to, subject: 'InkVerse: UPI payment to verify', text: `${text}\n\nOpen Admin -> Orders to approve or reject it.` }).catch(e => console.error('mail error', e.message));
 }
 
 const shapeOrder = o => o && ({ id: o.id, pack_id: o.pack_id, coins: o.coins, bonus_coins: o.bonus_coins, amount: o.amount, currency: o.currency, display: fmtMoney(o.amount, o.currency),
@@ -181,6 +204,7 @@ function mountRoutes(app, { needAuth, needRole, fail, audit }) {
         db.prepare('UPDATE orders SET gateway_order_id=? WHERE id=?').run(s.id, o.id);
         return res.json({ order: shapeOrder({ ...o, status: 'created' }), url: s.url });
       }
+      if (gateway === 'upi') return res.json({ order: shapeOrder({ ...o, status: 'created' }), upi: await upiCheckout(o) });
       res.json({ order: shapeOrder({ ...o, status: 'created' }), demo: true });
     } catch (e) {
       markFailed(o.id, e.message); console.error(`${gateway} order error:`, e.message);
@@ -214,6 +238,29 @@ function mountRoutes(app, { needAuth, needRole, fail, audit }) {
     res.json({ ok: true, order: shapeOrder(r.order), coins: db.prepare('SELECT coins FROM users WHERE id=?').get(req.user.id).coins });
   });
 
+  // UPI QR: buyer paid in their UPI app and submits the 12-digit UTR / reference number -> order waits for an admin.
+  app.post('/api/pay/upi/submit', needAuth, (req, res) => {
+    if (!upiOn()) return fail(res, 400, 'UPI payments are not enabled.');
+    const utr = String(req.body.utr || '').replace(/\s+/g, '');
+    if (!/^\d{12}$/.test(utr)) return fail(res, 400, 'Enter the 12-digit UPI transaction ID (UTR) from your payment app.');
+    const o = db.prepare("SELECT * FROM orders WHERE id=? AND user_id=? AND gateway='upi'").get(String(req.body.order_id), req.user.id);
+    if (!o) return fail(res, 404, 'Order not found.');
+    if (o.status === 'paid' || o.status === 'pending') return fail(res, 409, 'This order was already submitted.');
+    if (o.status === 'refunded') return fail(res, 400, 'This order was refunded.');
+    if (db.prepare("SELECT 1 FROM orders WHERE gateway='upi' AND gateway_payment_id=? AND id<>?").get(utr, o.id)) return fail(res, 409, 'That transaction ID was already used for another order.');
+    db.prepare("UPDATE orders SET status='pending', gateway_payment_id=?, failure=NULL WHERE id=?").run(utr, o.id);
+    notifyAdmins(`💸 UPI payment to verify: ${fmtMoney(o.amount, o.currency)} from ${req.user.username} · UTR ${utr} · ${o.id}`, '#/admin?t=orders');
+    res.json({ ok: true, order: shapeOrder(db.prepare('SELECT * FROM orders WHERE id=?').get(o.id)) });
+  });
+
+  // reopen the QR for an unfinished UPI order (e.g. the buyer closed the window before paying)
+  app.get('/api/pay/orders/:id/upi', needAuth, async (req, res) => {
+    if (!upiOn()) return fail(res, 400, 'UPI payments are not enabled.');
+    const o = db.prepare("SELECT * FROM orders WHERE id=? AND user_id=? AND gateway='upi'").get(req.params.id, req.user.id);
+    if (!o || !['created', 'failed'].includes(o.status)) return fail(res, 404, 'This order cannot be paid any more.');
+    res.json({ order: shapeOrder(o), upi: await upiCheckout(o) });
+  });
+
   app.post('/api/pay/orders/:id/cancel', needAuth, (req, res) => {
     const o = db.prepare('SELECT id FROM orders WHERE id=? AND user_id=?').get(req.params.id, req.user.id); if (!o) return fail(res, 404, 'Order not found.');
     markFailed(o.id, String(req.body.reason || 'Checkout closed').slice(0, 120)); res.json({ ok: true });
@@ -227,7 +274,7 @@ function mountRoutes(app, { needAuth, needRole, fail, audit }) {
 
   // ---- admin: orders, revenue, refunds, coupons
   app.get('/api/admin/orders', admin, (req, res) => {
-    const st = ['created', 'paid', 'failed', 'refunded'].includes(req.query.status) ? req.query.status : null;
+    const st = ['created', 'pending', 'paid', 'failed', 'refunded'].includes(req.query.status) ? req.query.status : null;
     const sql = `SELECT o.*, u.username FROM orders o JOIN users u ON u.id=o.user_id ${st ? 'WHERE o.status=?' : ''} ORDER BY o.created_at DESC LIMIT 100`;
     res.json((st ? db.prepare(sql).all(st) : db.prepare(sql).all()).map(o => ({ ...shapeOrder(o), username: o.username })));
   });
@@ -238,6 +285,22 @@ function mountRoutes(app, { needAuth, needRole, fail, audit }) {
     const daily = db.prepare("SELECT strftime('%Y-%m-%d', paid_at/1000, 'unixepoch') day, currency, SUM(amount) amount, COUNT(*) n FROM orders WHERE status='paid' AND paid_at>? GROUP BY day, currency").all(since);
     const attempts = db.prepare('SELECT COUNT(*) n, SUM(status IN (\'paid\',\'refunded\')) ok FROM orders WHERE created_at>?').get(since);
     res.json({ totals, byGateway, daily, conversion: attempts.n ? Math.round(100 * attempts.ok / attempts.n) : null, attempts: attempts.n });
+  });
+  // UPI QR: admin checks the UTR + amount in the bank / UPI app, then approves (credits coins) or rejects.
+  app.post('/api/admin/orders/:id/upi', admin, (req, res) => {
+    const o = db.prepare("SELECT * FROM orders WHERE id=? AND gateway='upi'").get(req.params.id);
+    if (!o || o.status !== 'pending') return fail(res, 400, 'Only UPI orders waiting for verification can be approved or rejected.');
+    if (req.body.action === 'approve') {
+      const r = fulfil(o.id, { paymentId: o.gateway_payment_id }); audit(req, 'upi_approve', `${o.id} UTR ${o.gateway_payment_id}`);
+      return res.json({ ok: r.ok });
+    }
+    if (req.body.action === 'reject') {
+      const why = String(req.body.reason || 'Payment not found for this transaction ID').slice(0, 160);
+      db.prepare("UPDATE orders SET status='failed', failure=? WHERE id=? AND status='pending'").run('UPI rejected: ' + why, o.id);
+      db.prepare('INSERT INTO notifications(user_id,text,link,created_at) VALUES(?,?,?,?)').run(o.user_id, `Your UPI payment ${o.id} could not be verified: ${why}. Contact support if money was taken.`, '#/wallet', now());
+      audit(req, 'upi_reject', `${o.id} UTR ${o.gateway_payment_id}`); return res.json({ ok: true });
+    }
+    fail(res, 400, 'Unknown action.');
   });
   app.post('/api/admin/orders/:id/refund', admin, async (req, res) => {
     try { const r = await refund(req.params.id); audit(req, 'order_refund', req.params.id); res.json({ ok: true, ...r }); }
@@ -261,4 +324,4 @@ function mountRoutes(app, { needAuth, needRole, fail, audit }) {
   expire(); setInterval(expire, 10 * 60_000).unref();
 }
 
-module.exports = { mountWebhooks, mountRoutes, fulfil, refund, enabledGateways, demoOn, rzpOn, fmtMoney };
+module.exports = { mountWebhooks, mountRoutes, fulfil, refund, enabledGateways, demoOn, rzpOn, upiOn, fmtMoney };

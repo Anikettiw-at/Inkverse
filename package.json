@@ -23,6 +23,7 @@
     "jsonwebtoken": "^9.0.3",
     "multer": "^2.4.0",
     "nodemailer": "^10.1.0",
+    "qrcode": "^1.5.4",
     "ws": "^8.22.0"
   },
   "devDependencies": {

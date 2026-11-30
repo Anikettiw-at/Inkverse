@@ -28,7 +28,29 @@ services:
         generateValue: true
       - key: SEED_DEMO
         value: "true"
-      - key: ADMIN_EMAIL           # your admin login (replaces the public demo admin password)
+      - key: ADMIN_EMAIL           # your admin login; also receives "UPI payment to verify" alerts (needs SMTP_* to email)
+        value: pt5602238@gmail.com
+      - key: ADMIN_PASSWORD        # set this yourself in the Render dashboard (never commit it)
         sync: false
-      - key: ADMIN_PASSWORD
+      # --- UPI QR payments: buyers scan, pay, submit the UTR; you approve in Admin -> Orders ---
+      - key: UPI_ID
+        value: pt5602238@okaxis
+      - key: UPI_NAME
+        value: Aniket Tiwari
+      - key: DEMO_PAYMENTS         # false = hide the fake sandbox checkout now that real UPI is on
+        value: "false"
+      - key: DEMO_CURRENCY
+        value: INR
+      - key: BUSINESS_NAME
+        value: InkVerse
+      # Optional: email alerts for new UPI payments (e.g. Gmail: smtp.gmail.com / 587 / your Gmail / an App Password)
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
         sync: false

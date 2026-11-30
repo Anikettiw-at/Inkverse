@@ -1,6 +1,8 @@
 // End-to-end API smoke test: runs against a throwaway database on a random port.  `npm test`
 process.env.DB_FILE = require('path').join(require('os').tmpdir(), `inkverse-test-${Date.now()}.db`);
 process.env.HOLD_DAYS = '0';
+process.env.UPI_ID = 'test@okaxis';
+process.env.DEMO_PAYMENTS = 'true'; // keep the sandbox on next to UPI for the other payment tests
 process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test_secret';
 process.env.RAZORPAY_WEBHOOK_SECRET = 'rzp_whsec_test';
 const WebSocket = require('ws');
@@ -112,7 +114,7 @@ server.listen(0, async () => {
 
     // ---- payment gateway: orders, coupons, demo checkout, Razorpay webhook, refunds
     const coinsOf = async who => (await call('GET', '/wallet', null, who)).data.coins;
-    const gws = (await call('GET', '/pay/gateways')).data.gateways; ok('demo gateway listed when no keys are set', gws.length === 1 && gws[0].id === 'demo');
+    const gws = (await call('GET', '/pay/gateways')).data.gateways; ok('demo gateway listed next to UPI', gws.length === 2 && gws.some(g => g.id === 'demo') && gws.some(g => g.id === 'upi'));
     ok('unknown pack rejected', (await call('POST', '/pay/orders', { pack: 'p999', gateway: 'demo' }, 'reader')).status === 400);
     ok('disabled gateway rejected', (await call('POST', '/pay/orders', { pack: 'p200', gateway: 'razorpay' }, 'reader')).status === 400);
     ok('admin creates coupon', (await call('POST', '/admin/coupons', { code: 'welcome50', bonus_pct: 50, max_uses: 10 }, 'admin')).status === 200);
@@ -167,6 +169,25 @@ server.listen(0, async () => {
     ok('gift coins to another reader', (await call('POST', '/wallet/gift', { to: 'NovaInk', coins: 50, message: 'love it' }, 'reader')).status === 200);
     ok('gift moves coins', (await coinsOf('nova')) === n0 + 50 && (await coinsOf('reader')) === r0 - 50);
     ok('cannot gift yourself', (await call('POST', '/wallet/gift', { to: 'ReaderRay', coins: 50 }, 'reader')).status === 400);
+
+    // UPI QR: order -> QR with exact amount -> buyer submits UTR -> admin approves / rejects
+    ok('UPI listed as a payment method', (await call('GET', '/pay/gateways')).data.gateways.some(g => g.id === 'upi' && g.currency === 'INR'));
+    const u1 = (await call('POST', '/pay/orders', { pack: 'p200', gateway: 'upi' }, 'reader')).data;
+    ok('UPI order returns QR + deep link with exact amount', u1.upi?.qr.startsWith('data:image/svg+xml') && u1.upi.uri.includes('pa=test%40okaxis') && u1.upi.uri.includes('am=149.00') && u1.order.amount === 14900);
+    ok('UPI QR can be reopened', (await call('GET', `/pay/orders/${u1.order.id}/upi`, null, 'reader')).status === 200);
+    ok('bad UTR rejected', (await call('POST', '/pay/upi/submit', { order_id: u1.order.id, utr: '12345' }, 'reader')).status === 400);
+    const cu = await coinsOf('reader');
+    ok('UTR submitted -> pending', (await call('POST', '/pay/upi/submit', { order_id: u1.order.id, utr: '4123 4567 8901' }, 'reader')).data.order?.status === 'pending');
+    ok('no coins before admin approval', (await coinsOf('reader')) === cu);
+    ok('reader cannot approve', (await call('POST', `/admin/orders/${u1.order.id}/upi`, { action: 'approve' }, 'reader')).status === 403);
+    const u2 = (await call('POST', '/pay/orders', { pack: 'p200', gateway: 'upi' }, 'reader')).data.order;
+    ok('same UTR cannot be reused', (await call('POST', '/pay/upi/submit', { order_id: u2.id, utr: '412345678901' }, 'reader')).status === 409);
+    ok('admin approves UPI payment', (await call('POST', `/admin/orders/${u1.order.id}/upi`, { action: 'approve' }, 'admin')).data.ok === true);
+    ok('coins credited after approval', (await coinsOf('reader')) === cu + 200);
+    ok('approval is one-time', (await call('POST', `/admin/orders/${u1.order.id}/upi`, { action: 'approve' }, 'admin')).status === 400);
+    await call('POST', '/pay/upi/submit', { order_id: u2.id, utr: '999988887777' }, 'reader');
+    ok('admin rejects UPI payment', (await call('POST', `/admin/orders/${u2.id}/upi`, { action: 'reject', reason: 'not received' }, 'admin')).data.ok === true);
+    ok('rejected payment adds no coins', (await coinsOf('reader')) === cu + 200);
     const csv = await fetch(base + '/api/creator/earnings.csv', { headers: { Authorization: 'Bearer ' + token.nova } });
     ok('creator earnings CSV export', csv.headers.get('content-type').includes('text/csv') && (await csv.text()).includes('date,source,series'));
     // chat: delete own message

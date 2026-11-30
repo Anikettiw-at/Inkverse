@@ -178,11 +178,11 @@ CREATE TABLE IF NOT EXISTS orders (
   bonus_coins INTEGER NOT NULL DEFAULT 0,       -- from coupon
   amount INTEGER NOT NULL,                      -- minor units (paise / cents), computed server-side
   currency TEXT NOT NULL,                       -- INR | USD
-  gateway TEXT NOT NULL,                        -- razorpay | stripe | demo
+  gateway TEXT NOT NULL,                        -- razorpay | stripe | upi | demo
   gateway_order_id TEXT,                        -- Razorpay order_id / Stripe session id
   gateway_payment_id TEXT,                      -- Razorpay payment_id / Stripe payment_intent
   coupon TEXT,
-  status TEXT NOT NULL DEFAULT 'created',       -- created | paid | failed | refunded
+  status TEXT NOT NULL DEFAULT 'created',       -- created | pending (UPI, awaiting admin) | paid | failed | refunded
   failure TEXT,
   created_at INTEGER NOT NULL,
   paid_at INTEGER,
