@@ -32,7 +32,17 @@ services:
         value: pt5602238@gmail.com
       - key: ADMIN_PASSWORD        # set this yourself in the Render dashboard (never commit it)
         sync: false
-      # --- UPI QR payments: buyers scan, pay, submit the UTR; you approve in Admin -> Orders ---
+      # --- Razorpay: automatic payments (coins credited instantly). dashboard.razorpay.com -> Account & Settings -> API Keys.
+      # Webhook: https://<your-app>.onrender.com/api/razorpay/webhook  events: payment.captured, payment.failed, order.paid
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: PUBLIC_URL            # e.g. https://inkverse.onrender.com (used in payment redirects and emails)
+        sync: false
+      # --- UPI QR backup (manual): buyers scan, pay, submit the UTR; you approve in Admin -> Orders ---
       - key: UPI_ID
         value: pt5602238@okaxis
       - key: UPI_NAME

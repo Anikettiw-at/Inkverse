@@ -24,8 +24,9 @@ const upiOn = () => /^[\w.-]{2,}@[a-zA-Z][\w.-]*$/.test(process.env.UPI_ID || ''
 const demoOn = () => process.env.DEMO_PAYMENTS === 'true' || (process.env.DEMO_PAYMENTS !== 'false' && !rzpOn() && !stripeOn() && !upiOn());
 function enabledGateways() {
   const g = [];
-  if (upiOn()) g.push({ id: 'upi', label: 'Scan QR · GPay, PhonePe, Paytm, any UPI app', currency: 'INR', provider: 'UPI' });
-  if (rzpOn()) g.push({ id: 'razorpay', label: 'UPI · Cards · Netbanking', currency: 'INR', provider: 'Razorpay' });
+  // Razorpay first: coins are credited instantly. The manual UPI QR stays as a backup (admin verifies each UTR).
+  if (rzpOn()) g.push({ id: 'razorpay', label: 'Instant · UPI, cards, netbanking, wallets', currency: 'INR', provider: 'Razorpay' });
+  if (upiOn()) g.push({ id: 'upi', label: rzpOn() ? 'Scan QR · coins added after manual check' : 'Scan QR · GPay, PhonePe, Paytm, any UPI app', currency: 'INR', provider: 'UPI QR' });
   if (stripeOn()) g.push({ id: 'stripe', label: 'International card', currency: 'USD', provider: 'Stripe' });
   if (demoOn()) g.push({ id: 'demo', label: 'Demo checkout (no real money)', currency: demoCurrency(), provider: 'Sandbox' });
   return g;
