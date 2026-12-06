@@ -58,7 +58,7 @@ function renderNav() {
   $('#nav').innerHTML = `
     <button class="pill burger" id="burger" aria-label="Menu">☰</button>
     <a class="logo" href="#/"><b>INK</b>VERSE</a>
-    <nav class="nav-links" id="links">${link('', 'Home')}${link('browse', 'Browse')}${link('channels', 'Channels 💬')}${u ? link('library', 'Library') : ''}${u && u.role !== 'reader' ? link('studio', 'Studio ✏️') : ''}${u?.role === 'admin' ? link('admin', 'Admin 🛡️') : ''}${u ? `<a href="#/wallet" class="m-only ${cur === 'wallet' ? 'active' : ''}">Wallet 🪙</a>` : ''}
+    <nav class="nav-links" id="links">${link('', 'Home')}${link('browse', 'Browse')}${link('schedule', '📅 Daily')}${link('rankings', '🏆 Top')}${link('channels', 'Channels 💬')}${u ? link('library', 'Library') : ''}${u && u.role !== 'reader' ? link('studio', 'Studio ✏️') : ''}${u?.role === 'admin' ? link('admin', 'Admin 🛡️') : ''}${u ? `<a href="#/wallet" class="m-only ${cur === 'wallet' ? 'active' : ''}">Wallet 🪙</a>` : ''}
       <form class="search m-only" id="msform" role="search"><input id="mq" type="search" placeholder="Search comics & novels" aria-label="Search"></form><button class="pill m-only" id="mtheme" type="button">🌓 Toggle theme</button></nav>
     <div class="nav-right">
       <form class="search" id="sform"><input id="q" type="search" placeholder="Search comics & novels" aria-label="Search"></form>
@@ -219,7 +219,7 @@ on(/^\/series\/(\d+)$/, async m => {
   const cont = me?.progress ? s.chapters.find(c => c.id === me.progress) : null;
   const html = `<div class="wrap"><div class="s-head"><img class="cover" src="${esc(s.cover)}" alt="${esc(s.title)}">
   <div><div class="row"><span class="chip active">${TYPE_CHIP[s.type] || '🎨 Comic'}</span>${s.mature ? '<span class="chip" style="background:#e5484d;color:#fff">18+</span>' : ''}<span class="chip">${esc(s.status)}</span><span class="chip">${s.schedule === 'weekly' ? '🗓 Weekly' : '📦 Batch release'}</span>${s.status === 'removed' ? '<span class="chip" style="background:#e5484d;color:#fff">REMOVED</span>' : ''}</div>
-  <h1 style="margin:10px 0 6px">${esc(s.title)}</h1><p class="muted">by <b>${esc(s.creator)}</b> · ${s.genres.map(esc).join(' · ') || '—'}</p>
+  <h1 style="margin:10px 0 6px">${esc(s.title)}</h1><p class="muted">by <a href="#/u/${encodeURIComponent(s.creator)}" style="text-decoration:underline"><b>${esc(s.creator)}</b></a> · ${s.genres.map(esc).join(' · ') || '—'}</p>
   <div class="row" style="margin:14px 0"><span>★ <b>${s.rating || '—'}</b></span><span>❤️ <b id="lk">${s.likes}</b></span><span>👥 <b id="fl">${s.followers}</b></span><span>👁 <b>${s.views}</b></span><span>📚 <b>${s.chapter_count}</b> chapters</span></div>
   <p style="max-width:680px;margin-bottom:18px;white-space:pre-line">${esc(s.synopsis)}</p>
   <div class="row">${canRead ? `<a class="btn" href="#/read/${(cont || canRead).id}">${cont ? 'Continue ch. ' + cont.number : 'Start reading'} →</a>` : ''}
@@ -269,7 +269,7 @@ function channelModal(seriesId) {
 on(/^\/read\/(\d+)$/, async m => {
   const c = await api('/chapters/' + m[1]);
   const nav = `<div class="reader-bar" id="rbar"><a class="btn ghost small" href="#/series/${c.series_id}">← ${esc(c.series_title)}</a><b class="t">Ch. ${c.number}: ${esc(c.title)}${c.content ? ` <small class="muted" style="font-weight:500">· ${Math.max(1, Math.round(c.content.split(/\s+/).length / 230))} min read</small>` : ''}</b><span style="margin-left:auto" class="row">
-    ${isText(c.type) ? '<button class="btn ghost small" id="fm">A−</button><button class="btn ghost small" id="fp">A+</button><button class="btn ghost small" id="sp">☕ Sepia</button><button class="btn ghost small" id="as" title="Auto-scroll (S)">⏬ Auto-scroll</button>' : '<button class="btn ghost small" id="pm" title="Toggle paged mode (P)">📄 Paged mode</button>'}
+    ${isText(c.type) ? '<button class="btn ghost small" id="fm">A−</button><button class="btn ghost small" id="fp">A+</button><button class="btn ghost small" id="sp">☕ Sepia</button><button class="btn ghost small" id="as" title="Auto-scroll (S)">⏬ Auto-scroll</button><button class="btn small" id="ls" title="Read aloud (L)">🎧 Listen</button><button class="btn ghost small" id="lr" title="Listening speed">1x</button>' : '<button class="btn ghost small" id="pm" title="Toggle paged mode (P)">📄 Paged mode</button>'}
     ${c.prev ? `<a class="btn ghost small" href="#/read/${c.prev}">‹ Prev</a>` : ''}${c.next ? `<a class="btn small" href="#/read/${c.next}">Next ›</a>` : ''}</span></div>`;
   if (c.locked) {
     const html = `${nav}<div class="paywall card"><div class="big">🔒</div><h2 class="display" style="font-size:34px">Early-access chapter</h2><p class="muted" style="margin:10px 0 18px">Unlock for <b>🪙 ${c.price_coins}</b> to read now${c.free_at ? `, or wait — it becomes free on <b>${new Date(c.free_at).toLocaleDateString()}</b>` : ''}. ${S.cfg.creatorShareUnlockPct}% supports the creator directly.</p>
@@ -291,11 +291,24 @@ on(/^\/read\/(\d+)$/, async m => {
   const end = `${note}${reacts}<div class="wrap" style="max-width:760px"><div class="row" style="justify-content:center;margin:20px 0 30px">${c.prev ? `<a class="btn ghost" href="#/read/${c.prev}">‹ Previous</a>` : ''}${c.next ? `<a class="btn" href="#/read/${c.next}">Next chapter ›</a>` : `<a class="btn" href="#/series/${c.series_id}">Back to series</a>`}</div>
   <div class="section-head" style="margin-top:0"><h2>💬 Comments</h2><span class="muted">Moderated · tag spoilers with ||text||</span></div>
   <form class="form" id="cmf" style="margin-bottom:10px"><textarea name="b" maxlength="2000" placeholder="${S.user ? 'Share your thoughts…' : 'Log in to comment'}" style="min-height:70px"></textarea><div><button class="btn small">Post comment</button></div></form>
-  <div id="cml">${comments.map(commentHtml).join('') || '<p class="muted">Be the first to comment.</p>'}</div></div>`;
+  <div id="cml">${[...comments.filter(x => x.top).sort((a, b) => b.likes - a.likes), ...comments.filter(x => !x.top)].map(commentHtml).join('') || '<p class="muted">Be the first to comment.</p>'}</div></div>`;
   return { html: nav + body + end, mount(v) {
     let fs = +(localStorage.getItem('iv_fs') || 18); const setFs = () => document.documentElement.style.setProperty('--fs', fs + 'px'); setFs();
     $('#fp', v)?.addEventListener('click', () => { fs = Math.min(28, fs + 2); localStorage.setItem('iv_fs', fs); setFs(); }); $('#fm', v)?.addEventListener('click', () => { fs = Math.max(13, fs - 2); localStorage.setItem('iv_fs', fs); setFs(); });
     $('#sp', v)?.addEventListener('click', () => document.body.classList.toggle('sepia'));
+    // 🎧 Listen mode: reads the chapter aloud paragraph by paragraph (Hindi text gets a Hindi voice)
+    const paras = $$('.novel-body p', v); let li = 0, playing = false, rate = 1;
+    const stopTTS = () => { if ('speechSynthesis' in window) speechSynthesis.cancel(); playing = false; paras.forEach(p => p.classList.remove('speaking')); const b = $('#ls'); if (b) b.textContent = '🎧 Listen'; };
+    const speakFrom = i => {
+      if (!playing || !$('#ls') || i >= paras.length) { if (i >= paras.length) li = 0; return stopTTS(); }
+      li = i; paras.forEach((p, k) => p.classList.toggle('speaking', k === i)); paras[i].classList.add('in'); paras[i].scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const text = paras[i].innerText, hi = /[\u0900-\u097F]/.test(text), u = new SpeechSynthesisUtterance(text), voices = speechSynthesis.getVoices();
+      u.lang = hi ? 'hi-IN' : 'en-IN'; u.voice = voices.find(x => x.lang === u.lang) || voices.find(x => x.lang.startsWith(hi ? 'hi' : 'en')) || null; u.rate = rate;
+      u.onend = () => speakFrom(i + 1); speechSynthesis.speak(u);
+    };
+    $('#ls', v)?.addEventListener('click', () => { if (!('speechSynthesis' in window)) return toast('Your browser cannot read aloud.', 'err'); if (playing) return stopTTS(); playing = true; $('#ls').textContent = '⏹ Stop'; speakFrom(li); });
+    $('#lr', v)?.addEventListener('click', () => { rate = { 1: 1.25, 1.25: 1.5, 1.5: 0.8, 0.8: 1 }[rate]; $('#lr').textContent = rate + 'x'; if (playing) { speechSynthesis.cancel(); setTimeout(() => speakFrom(li), 50); } });
+    addEventListener('hashchange', stopTTS, { once: true });
     // novel auto-scroll (adjustable with +/-), stops when the reader leaves the page
     let autoT = null, speed = 1; const stopAuto = () => { clearInterval(autoT); autoT = null; const b = $('#as'); if (b) b.textContent = '⏬ Auto-scroll'; };
     $('#as', v)?.addEventListener('click', () => { if (autoT) return stopAuto(); $('#as').textContent = '⏸ Stop'; autoT = setInterval(() => { if (!$('#as')) return stopAuto(); scrollBy(0, speed); }, 16); });
@@ -308,20 +321,50 @@ on(/^\/read\/(\d+)$/, async m => {
     document.onkeydown = e => { if (!$('#rbar') || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
       if (e.key === 'ArrowRight') { if (paged && pi < imgs.length - 1) showPage(pi + 1); else if (c.next) location.hash = '#/read/' + c.next; }
       else if (e.key === 'ArrowLeft') { if (paged && pi > 0) showPage(pi - 1); else if (c.prev) location.hash = '#/read/' + c.prev; }
-      else if (e.key.toLowerCase() === 'p') togglePaged(); else if (e.key.toLowerCase() === 's') $('#as')?.click();
+      else if (e.key.toLowerCase() === 'p') togglePaged(); else if (e.key.toLowerCase() === 'l') $('#ls')?.click(); else if (e.key.toLowerCase() === 's') $('#as')?.click();
       else if (e.key === '+' ) speed = Math.min(6, speed + 1); else if (e.key === '-') speed = Math.max(1, speed - 1); };
     $('#reacts', v).addEventListener('click', guard(async e => { const b = e.target.closest('[data-e]'); if (!b || !needLogin()) return; const r = await api(`/chapters/${c.id}/react`, { method: 'POST', body: { emoji: b.dataset.e } }); const n = $('span', b); n.textContent = +n.textContent + (r.on ? 1 : -1); b.classList.toggle('active', r.on); }));
     $$('.comic img', v).forEach(img => { img.addEventListener('load', () => img.classList.add('in')); });
     let last = scrollY; const bar = $('#rbar'); const onScroll = () => { const h = document.documentElement; $('#progress').style.width = (scrollY / (h.scrollHeight - innerHeight) * 100) + '%'; bar?.classList.toggle('hide', scrollY > last && scrollY > 200); last = scrollY; };
     window.onscroll = () => { if ($('#rbar')) onScroll(); else { $('#progress').style.width = '0'; window.onscroll = null; } };
     $('#cmf', v).onsubmit = guard(async e => { e.preventDefault(); if (!needLogin()) return; const ta = e.target.b; const r = await api(`/chapters/${c.id}/comments`, { method: 'POST', body: { body: ta.value } }); ta.value = ''; $('#cml').insertAdjacentHTML('afterbegin', commentHtml(r)); bindSpoilers($('#cml')); });
-    $('#cml', v).addEventListener('click', e => { const b = e.target.closest('[data-rep]'); if (b && needLogin()) reportModal('comment', +b.dataset.rep); });
+    $('#cml', v).addEventListener('click', guard(async e => { const b = e.target.closest('[data-rep]'); if (b && needLogin()) reportModal('comment', +b.dataset.rep);
+      const lb = e.target.closest('[data-like]'); if (lb && needLogin()) { const r = await api(`/comments/${lb.dataset.like}/like`, { method: 'POST' }); lb.classList.toggle('on', r.liked); $('span', lb).textContent = r.likes; } }));
     bindSpoilers(v);
   } };
 });
 const inline = t => esc(t).replace(/\|\|(.+?)\|\|/g, '<span class="spoiler" title="Spoiler — click to reveal">$1</span>');
-const commentHtml = c => `<div class="comment">${avatar(c.username)}<div style="flex:1"><b>${esc(c.username)}</b>${c.role !== 'reader' ? `<span class="role ${c.role}">${c.role}</span>` : ''} <small class="muted">${ago(c.created_at)}</small><div>${inline(c.body)}</div><button data-rep="${c.id}" class="muted" style="background:none;border:0;cursor:pointer;font-size:12px">🚩 report</button></div></div>`;
+const commentHtml = c => `<div class="comment ${c.top ? 'top' : ''}">${avatar(c.username)}<div style="flex:1">${c.top ? '<span class="top-badge">🏆 Top comment</span><br>' : ''}<a href="#/u/${encodeURIComponent(c.username)}"><b>${esc(c.username)}</b></a>${c.role !== 'reader' ? `<span class="role ${c.role}">${c.role}</span>` : ''} <small class="muted">${ago(c.created_at)}</small><div>${inline(c.body)}</div><div class="row" style="gap:12px;margin-top:4px"><button data-like="${c.id}" class="clike ${c.liked ? 'on' : ''}" aria-label="Like comment">👍 <span>${c.likes || 0}</span></button><button data-rep="${c.id}" class="muted" style="background:none;border:0;cursor:pointer;font-size:12px">🚩 report</button></div></div></div>`;
 function bindSpoilers(root) { $$('.spoiler,.spoil-msg', root).forEach(el => el.onclick = () => el.classList.toggle('shown')); }
+
+// ---------------- DAILY SCHEDULE (Webtoon-style) ----------------
+on(/^\/schedule$/, async (m, p) => {
+  const d = await api('/schedule'), tab = p.get('d') || (d.days[d.today].length ? d.today : Object.keys(d.days).find(k => d.days[k].length) || d.today);
+  const NAMES = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun', binge: '📦 Binge (all out)' };
+  const count = k => (k === 'binge' ? d.binge : d.days[k]).length, list = tab === 'binge' ? d.binge : d.days[tab] || [];
+  return `<div class="wrap"><div class="section-head" style="margin-top:0"><h2>📅 Daily updates</h2><span class="muted">Weekly series, by the day new chapters drop (IST)</span></div>
+  <div class="row" style="margin-bottom:18px;flex-wrap:wrap;gap:8px">${Object.keys(NAMES).map(k => `<a class="chip ${k === tab ? 'active' : ''}" href="#/schedule?d=${k}">${NAMES[k]}${k === d.today ? ' · Today' : ''} <small>(${count(k)})</small></a>`).join('')}</div>
+  ${list.length ? `<div class="grid">${list.map(s => `<div>${card(s)}${s.next_at ? `<small class="muted">⏰ Next chapter: ${dt(s.next_at)}</small>` : ''}</div>`).join('')}</div>` : '<div class="card"><p class="muted">No series update on this day yet.</p></div>'}</div>`;
+});
+
+// ---------------- RANKINGS ----------------
+on(/^\/rankings$/, async (m, p) => {
+  const type = p.get('type') || '', by = p.get('by') || 'views';
+  const list = await api(`/rankings?type=${type}&by=${by}`), q = o => '#/rankings?' + new URLSearchParams({ type, by, ...o });
+  const metric = s => by === 'rating' ? `★ ${s.rating ?? '—'}` : by === 'followers' ? `👥 ${s.followers}` : by === 'likes' ? `❤️ ${s.likes}` : `👁 ${s.views.toLocaleString()}`;
+  return `<div class="wrap" style="max-width:900px"><div class="section-head" style="margin-top:0"><h2>🏆 Top charts</h2></div>
+  <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:8px">${[['', 'All'], ['comic', 'Comics'], ['novel', 'Novels'], ['magazine', 'Magazines'], ['poetry', 'Poetry']].map(([v, t]) => `<a class="chip ${type === v ? 'active' : ''}" href="${q({ type: v })}">${t}</a>`).join('')}</div>
+  <div class="row" style="flex-wrap:wrap;gap:8px;margin-bottom:18px">${[['views', '👁 Most read'], ['rating', '★ Top rated'], ['followers', '👥 Most followed'], ['likes', '❤️ Most liked']].map(([v, t]) => `<a class="chip ${by === v ? 'active' : ''}" href="${q({ by: v })}">${t}</a>`).join('')}</div>
+  ${list.map(s => `<a class="rank-row card" href="#/series/${s.id}"><b class="rank-n r${s.rank}">${s.rank}</b>${s.mature && !S.user?.adult ? '<div class="rank-cv"></div>' : `<img class="rank-cv" loading="lazy" src="${esc(s.cover)}" alt="">`}<div style="flex:1;min-width:0"><b>${esc(s.title)}</b><br><small class="muted">${TYPE_CHIP[s.type] || ''} · ${esc(s.creator)} · ${s.genres.map(esc).join(', ')}</small></div><span class="rank-m">${metric(s)}</span></a>`).join('') || '<div class="card"><p class="muted">Nothing here yet.</p></div>'}</div>`;
+});
+
+// ---------------- PROFILES ----------------
+on(/^\/u\/(\w+)$/, async m => {
+  const u = await api('/users/' + encodeURIComponent(m[1])), st = u.stats;
+  return `<div class="wrap"><div class="card row" style="gap:18px;align-items:center"><div style="transform:scale(1.8);margin:12px 18px">${avatar(u.username)}</div><div><h1 style="margin:0">${esc(u.username)}</h1><p class="muted">${{ reader: '👤 Reader', creator: '✏️ Creator', admin: '🛡️ Admin' }[u.role]} · joined ${new Date(u.created_at).toLocaleDateString()}</p>${u.bio ? `<p style="margin-top:6px;white-space:pre-line">${esc(u.bio)}</p>` : ''}</div></div>
+  <div class="stats" style="margin-top:16px"><div class="stat"><span class="muted">Series</span><b>${st.series}</b></div><div class="stat"><span class="muted">Total reads</span><b>${st.views.toLocaleString()}</b></div><div class="stat"><span class="muted">Followers</span><b>${st.followers}</b></div><div class="stat"><span class="muted">Likes</span><b>${st.likes}</b></div><div class="stat"><span class="muted">Comments</span><b>${st.comments}</b></div></div>
+  <div class="section-head"><h2>Works</h2></div>${u.series.length ? `<div class="grid">${u.series.map(card).join('')}</div>` : '<div class="card"><p class="muted">No published series yet.</p></div>'}</div>`;
+});
 
 // ---------------- CHANNELS ----------------
 on(/^\/channels$/, async () => {

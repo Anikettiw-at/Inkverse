@@ -364,9 +364,11 @@ app.get('/api/library', needAuth, (req, res) => {
   res.json({ following: f.map(shapeSeries), continue: cont.map(s => ({ ...shapeSeries(s), progress: prog[s.id] })) });
 });
 
-const commentShape = r => ({ id: r.id, body: r.body, created_at: r.created_at, user_id: r.user_id, username: r.username, role: r.role });
+const commentShape = r => ({ id: r.id, body: r.body, created_at: r.created_at, user_id: r.user_id, username: r.username, role: r.role, likes: 0, liked: false });
+const discover = require('./discover');
+discover.mount(app, { seriesSelect, shapeSeries, needAuth, fail, now });
 app.get('/api/chapters/:id/comments', (req, res) => {
-  res.json(db.prepare("SELECT c.*, u.username, u.role FROM comments c JOIN users u ON u.id=c.user_id WHERE chapter_id=? AND c.status='visible' ORDER BY c.id DESC LIMIT 100").all(Number(req.params.id)).map(commentShape));
+  res.json(discover.withLikes(db.prepare("SELECT c.*, u.username, u.role FROM comments c JOIN users u ON u.id=c.user_id WHERE chapter_id=? AND c.status='visible' ORDER BY c.id DESC LIMIT 100").all(Number(req.params.id)).map(commentShape), req.user?.id));
 });
 app.post('/api/chapters/:id/comments', needAuth, (req, res) => {
   const ch = db.prepare('SELECT id FROM chapters WHERE id=? AND publish_at<=?').get(Number(req.params.id), now());

@@ -211,7 +211,19 @@ function ensureSeries(creator, title, type, genres, synopsis, cover, chapters, o
   for (let d = 29; d >= 0; d--) db.prepare('INSERT OR IGNORE INTO view_log VALUES(?,?,?)').run(sid, new Date(Date.now() - d * DAY).toISOString().slice(0, 10), Math.floor(40 + Math.random() * 80 + (30 - d) * 3));
 }
 
+function demoComments(title, list) {
+  const ch = db.prepare('SELECT c.id FROM chapters c JOIN series s ON s.id=c.series_id WHERE s.title=? ORDER BY c.number LIMIT 1').get(title);
+  if (!ch || db.prepare('SELECT 1 FROM comments WHERE chapter_id=?').get(ch.id)) return;
+  const uid = n => db.prepare('SELECT id FROM users WHERE username=?').get(n)?.id;
+  list.forEach(([who, body, likers], i) => {
+    if (!uid(who)) return;
+    const cid = db.prepare('INSERT INTO comments(chapter_id,user_id,body,created_at) VALUES(?,?,?,?)').run(ch.id, uid(who), body, Date.now() - (i + 1) * 3600e3).lastInsertRowid;
+    for (const l of likers) if (uid(l)) db.prepare('INSERT OR IGNORE INTO comment_likes VALUES(?,?)').run(cid, uid(l));
+  });
+}
+
 function run() {
+  require('./discover'); // makes sure the comment_likes table exists
   const nova = db.prepare("SELECT * FROM users WHERE username='NovaInk'").get();
   const kai = db.prepare("SELECT * FROM users WHERE username='KaiWrites'").get();
   ensureSeries(nova, 'Chintu & Bolt', 'comic', 'Comedy,Kids,Sci-Fi',
@@ -225,6 +237,13 @@ function run() {
   ensureSeries(nova, 'दिवाली की रोशनी (हिंदी कॉमिक)', 'comic', 'Kids,Drama,Hindi',
     'दिवाली की रात अचानक बिजली चली जाती है। क्या चिंटू और उसका रोबोट दोस्त बोल्ट पूरी कॉलोनी को फिर से रोशन कर पाएँगे? एक प्यारी हिंदी कॉमिक।',
     '/gen/s/diwali/cover.svg', Object.entries(STORIES.diwali.eps).map(([ep, e]) => ({ title: e.title, pages: pagesOf(ep, 'diwali') })), { views: 5300 });
+  demoComments('Chintu & Bolt', [
+    ['ReaderRay', 'TOASTER?! 😂 Bolt is my favourite character already.', ['NovaInk', 'KaiWrites']],
+    ['KaiWrites', 'The turbo-sneakers panel has so much energy. Great paneling!', ['ReaderRay']],
+    ['ReaderRay', '7 x 8 = 56 forever stuck in my head now.', []],
+  ]);
+  demoComments('Bolt Ka Jugaad (Hinglish)', [['ReaderRay', 'Sharma Uncle ka badla dekhna hai!! Next episode jaldi laao 🏏', ['NovaInk', 'KaiWrites']]]);
+  demoComments('दिवाली की रोशनी (हिंदी कॉमिक)', [['ReaderRay', 'बहुत प्यारी कहानी! दादी वाला पैनल सबसे अच्छा है। 🪔', ['KaiWrites']]]);
   ensureSeries(kai, NOVEL.title, 'novel', NOVEL.genres, NOVEL.synopsis, null, NOVEL.chapters.map(([title, content]) => ({ title, content })), { views: 5400, status: 'completed' });
   ensureSeries(nova, MAGAZINE.title, 'magazine', MAGAZINE.genres, MAGAZINE.synopsis, null, MAGAZINE.chapters.map(([title, content]) => ({ title, content })), { views: 2600 });
   ensureSeries(kai, POETRY.title, 'poetry', POETRY.genres, POETRY.synopsis, null, POETRY.chapters.map(([title, content]) => ({ title, content })), { views: 1900, status: 'completed' });

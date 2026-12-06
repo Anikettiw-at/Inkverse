@@ -37,6 +37,17 @@ server.listen(0, async () => {
     ok('admin approves role', (await call('POST', '/admin/role-requests/' + rr.id, { action: 'approve' }, 'admin')).status === 200);
     ok('user is now creator', (await call('GET', '/me', null, 'wb')).data.role === 'creator');
     ok('approval notification sent', (await call('GET', '/notifications', null, 'wb')).data.some?.(n => /Approved/.test(n.text)) ?? true);
+    // discovery features: daily schedule, top charts, profiles, comment likes
+    const sch = (await call('GET', '/schedule')).data; ok('daily schedule groups by weekday', !!sch.today && Object.keys(sch.days).length === 7 && Array.isArray(sch.binge));
+    const top = (await call('GET', '/rankings?by=views')).data; ok('rankings sorted by views', top.length > 1 && top[0].rank === 1 && top[0].views >= top[1].views);
+    ok('rankings filter by format', (await call('GET', '/rankings?type=poetry')).data.every(x => x.type === 'poetry'));
+    const prof = (await call('GET', '/users/KaiWrites')).data; ok('creator profile with works', prof.stats.series > 0 && prof.series.length === prof.stats.series && prof.email === undefined);
+    ok('unknown profile 404', (await call('GET', '/users/nobody_here')).status === 404);
+    const cbc = (await call('GET', '/series/' + list.find(x => x.title === 'Chintu & Bolt').id)).data.chapters[0].id;
+    const cms = (await call('GET', `/chapters/${cbc}/comments`, null, 'nova')).data; ok('top comments marked', cms.some(x => x.top && x.likes > 0));
+    const target = cms.find(x => !x.liked); const l1 = (await call('POST', `/comments/${target.id}/like`, null, 'nova')).data;
+    const l2 = (await call('POST', `/comments/${target.id}/like`, null, 'nova')).data; ok('comment like toggles', l1.liked && !l2.liked && l1.likes === l2.likes + 1);
+    ok('liking needs login', (await call('POST', `/comments/${target.id}/like`)).status === 401);
     // showcase content: illustrated comic, magazine, poetry
     ok('magazine filter works', (await call('GET', '/series?type=magazine')).data.some(x => x.title === 'InkVerse Monthly'));
     ok('poetry filter works', (await call('GET', '/series?type=poetry')).data.some(x => x.title === 'Moonlight & Monsoon'));
