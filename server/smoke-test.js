@@ -27,6 +27,13 @@ server.listen(0, async () => {
     const list = (await call('GET', '/series')).data; ok('series list seeded', list.length >= 6);
     const novel = list.find(s => s.type === 'novel' && s.creator === 'NovaInk') || list.find(s => s.type === 'novel');
     const owner = novel.creator === 'NovaInk' ? 'nova' : null;
+    // showcase content: illustrated comic, magazine, poetry
+    ok('magazine filter works', (await call('GET', '/series?type=magazine')).data.some(x => x.title === 'InkVerse Monthly'));
+    ok('poetry filter works', (await call('GET', '/series?type=poetry')).data.some(x => x.title === 'Moonlight & Monsoon'));
+    const cb = list.find(x => x.title === 'Chintu & Bolt'); ok('illustrated comic seeded', !!cb);
+    const cbCh = (await call('GET', '/series/' + cb.id)).data.chapters[0]; const cbPages = (await call('GET', '/chapters/' + cbCh.id)).data.pages;
+    ok('comic pages render', cbPages.length === 4 && (await fetch(base + cbPages[0])).headers.get('content-type').includes('svg'));
+    ok('creator can make a poetry series', (await call('POST', '/series', { title: 'Test Poems', type: 'poetry' }, 'nova')).status === 200);
 
     // premium unlock + revenue split
     const starfall = list.find(s => s.title === 'Starfall Academy'); const detail = (await call('GET', '/series/' + starfall.id, null, 'reader')).data;

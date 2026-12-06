@@ -29,7 +29,7 @@ function run() {
   const nova = ensureUser('NovaInk', 'nova@inkverse.test', 'Creator123!', 'creator', { coins: 300, payout: 'nova@inkverse.test', tax: 1 });
   const kai = ensureUser('KaiWrites', 'kai@inkverse.test', 'Creator123!', 'creator', { coins: 300, payout: 'kai@inkverse.test', tax: 1 });
   const reader = ensureUser('ReaderRay', 'reader@inkverse.test', 'Reader123!', 'reader', { coins: 500 });
-  if (db.prepare('SELECT COUNT(*) c FROM series').get().c > 0) return;
+  if (db.prepare('SELECT COUNT(*) c FROM series').get().c > 0) return require('./demo-content').run();
 
   const mk = (u, title, type, genres, syn, schedule, mature = 0) => db.prepare('INSERT INTO series(creator_id,title,type,synopsis,genres,schedule,mature,views,created_at) VALUES(?,?,?,?,?,?,?,?,?)')
     .run(u.id, title, type, syn, genres, schedule, mature, Math.floor(Math.random() * 5000) + 500, Date.now() - 20 * DAY).lastInsertRowid;
@@ -66,6 +66,7 @@ function run() {
   chan(reader, ids[0], 'Ch.12 SPOILERS', 'Discuss the latest twist. Spoilers ahead!', 'spoilers');
   chan(kai, ids[2], 'Who rings the bells? (theories)', 'Theory crafting for The Clockmaker\'s Key', 'theories');
   db.prepare('INSERT INTO messages(channel_id,user_id,body,created_at) VALUES(?,?,?,?)').run(c1, nova.id, 'Welcome to the channel! Please tag spoilers with ||double bars||.', Date.now());
+  require('./demo-content').run();
   console.log('Seeded demo data.');
 }
 

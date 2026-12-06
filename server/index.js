@@ -78,6 +78,8 @@ const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000B\u000C\u0
 
 // ---------- generated artwork (so the demo has covers & pages without binary assets) ----------
 const PALETTES = [['#ff6b6b', '#feca57'], ['#5f27cd', '#54a0ff'], ['#10ac84', '#1dd1a1'], ['#ee5253', '#ff9ff3'], ['#222f3e', '#576574'], ['#ff9f43', '#ee5253'], ['#0abde3', '#10ac84'], ['#341f97', '#c56cf0']];
+const TEXT_TYPES = ['novel', 'magazine', 'poetry'], ALL_TYPES = ['comic', ...TEXT_TYPES];
+const TYPE_LABEL = { comic: 'COMIC', novel: 'WEB NOVEL', magazine: 'MAGAZINE', poetry: 'POETRY' };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 app.get('/gen/cover/:id.svg', (req, res) => {
   const s = db.prepare('SELECT title,type FROM series WHERE id=?').get(Number(req.params.id));
@@ -86,8 +88,9 @@ app.get('/gen/cover/:id.svg', (req, res) => {
   for (const w of words) { if ((cur + ' ' + w).trim().length > 12) { lines.push(cur); cur = w; } else cur = (cur + ' ' + w).trim(); }
   lines.push(cur);
   const text = lines.slice(0, 4).map((l, k) => `<text x="150" y="${210 + k * 42}" text-anchor="middle" font-family="Impact,Arial Black,sans-serif" font-size="38" fill="#fff" stroke="#000" stroke-width="1.5">${esc(l.toUpperCase())}</text>`).join('');
-  res.type('image/svg+xml').set('Cache-Control', 'public,max-age=3600').send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient><pattern id="d" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.6" fill="#000" opacity=".12"/></pattern></defs><rect width="300" height="400" fill="url(#g)"/><rect width="300" height="400" fill="url(#d)"/><circle cx="${60 + i * 25}" cy="80" r="46" fill="#fff" opacity=".18"/><path d="M0 330 L90 260 L170 320 L250 240 L300 290 V400 H0Z" fill="#000" opacity=".25"/>${text}<text x="150" y="380" text-anchor="middle" font-family="Arial" font-size="14" fill="#fff" opacity=".9">${s?.type === 'novel' ? 'WEB NOVEL' : 'COMIC'}</text></svg>`);
+  res.type('image/svg+xml').set('Cache-Control', 'public,max-age=3600').send(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient><pattern id="d" width="12" height="12" patternUnits="userSpaceOnUse"><circle cx="3" cy="3" r="1.6" fill="#000" opacity=".12"/></pattern></defs><rect width="300" height="400" fill="url(#g)"/><rect width="300" height="400" fill="url(#d)"/><circle cx="${60 + i * 25}" cy="80" r="46" fill="#fff" opacity=".18"/><path d="M0 330 L90 260 L170 320 L250 240 L300 290 V400 H0Z" fill="#000" opacity=".25"/>${text}<text x="150" y="380" text-anchor="middle" font-family="Arial" font-size="14" fill="#fff" opacity=".9">${TYPE_LABEL[s?.type] || 'COMIC'}</text></svg>`);
 });
+require('./story-comic').mount(app);
 app.get('/gen/page/:seed/:n.svg', (req, res) => {
   const seed = Number(req.params.seed) || 1, n = Number(req.params.n) || 1; const [a, b] = PALETTES[(seed + n) % PALETTES.length];
   const bub = (x, y, w, t) => `<g><rect x="${x}" y="${y}" rx="22" width="${w}" height="70" fill="#fff" stroke="#111" stroke-width="3"/><text x="${x + w / 2}" y="${y + 42}" text-anchor="middle" font-family="Comic Sans MS,Arial" font-size="22" fill="#111">${esc(t)}</text></g>`;
@@ -163,7 +166,7 @@ app.get('/api/series', (req, res) => {
   const { q, type, genre, sort = 'trending', creator } = req.query;
   let where = "s.status!='removed'"; const params = { now: now() };
   if (q) { where += ' AND (s.title LIKE @q OR s.synopsis LIKE @q OR u.username LIKE @q)'; params.q = `%${clean(q, 60)}%`; }
-  if (type === 'comic' || type === 'novel') { where += ' AND s.type=@type'; params.type = type; }
+  if (ALL_TYPES.includes(type)) { where += ' AND s.type=@type'; params.type = type; }
   if (genre) { where += " AND (',' || s.genres || ',') LIKE @genre"; params.genre = `%,${clean(genre, 30)},%`; }
   if (creator) { where += ' AND s.creator_id=@creator'; params.creator = Number(creator); }
   const order = { new: 'updated_at DESC', top: 'rating DESC, likes DESC', trending: '(s.views + likes*20 + followers*30) DESC' }[sort] || 'updated_at DESC';
@@ -195,7 +198,7 @@ app.get('/api/series/:id', (req, res) => {
 app.post('/api/series', needRole('creator', 'admin'), upload.single('cover'), (req, res) => {
   const b = req.body, title = clean(b.title, 80);
   if (title.length < 2) return fail(res, 400, 'Title is required.');
-  if (!['comic', 'novel'].includes(b.type)) return fail(res, 400, 'Type must be comic or novel.');
+  if (!ALL_TYPES.includes(b.type)) return fail(res, 400, 'Type must be comic, novel, magazine or poetry.');
   const genres = String(b.genres || '').split(',').map(g => g.trim()).filter(g => RULES.genres.includes(g)).slice(0, 4).join(',');
   const info = db.prepare('INSERT INTO series(creator_id,title,type,synopsis,genres,cover,schedule,mature,created_at) VALUES(?,?,?,?,?,?,?,?,?)').run(
     req.user.id, title, b.type, clean(b.synopsis, 1500), genres, req.file ? '/uploads/' + req.file.filename : null,
@@ -240,7 +243,7 @@ app.post('/api/series/:id/chapters', needRole('creator', 'admin'), upload.array(
   const b = req.body, title = clean(b.title, 100);
   if (!title) return fail(res, 400, 'Chapter title is required.');
   let content = null, pages = null;
-  if (s.type === 'novel') { content = clean(b.content, 200000); if (content.length < 50) return fail(res, 400, 'Novel chapter needs at least 50 characters.'); }
+  if (TEXT_TYPES.includes(s.type)) { content = clean(b.content, 200000); if (content.length < 20) return fail(res, 400, 'Text chapter needs at least 20 characters.'); }
   else {
     const files = (req.files || []).sort((a, z) => a.originalname.localeCompare(z.originalname, undefined, { numeric: true }));
     if (!files.length) return fail(res, 400, 'Upload at least one page image.');
@@ -256,7 +259,7 @@ app.post('/api/series/:id/chapters', needRole('creator', 'admin'), upload.array(
 // Bulk release for novels: chapters separated by lines starting with "# "
 app.post('/api/series/:id/chapters/bulk', needRole('creator', 'admin'), (req, res) => {
   const s = ownSeries(req, res); if (!s) return;
-  if (s.type !== 'novel') return fail(res, 400, 'Bulk text import is for novels. For comics, upload each chapter.');
+  if (!TEXT_TYPES.includes(s.type)) return fail(res, 400, 'Bulk text import is for novels, magazines and poetry. For comics, upload each chapter.');
   const parts = String(req.body.text || '').split(/^# /m).map(p => p.trim()).filter(Boolean).slice(0, 100);
   if (!parts.length) return fail(res, 400, 'Start each chapter with a line like "# Chapter title".');
   try {

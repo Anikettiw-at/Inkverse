@@ -135,6 +135,8 @@ img { max-width: 100%; display: block; }
 .novel-body { max-width: 720px; margin: 0 auto; padding: 40px 24px; font-family: 'Merriweather', serif; font-size: var(--fs, 18px); line-height: 1.9; }
 .novel-body p { margin-bottom: 1.2em; opacity: 0; transform: translateY(18px); transition: opacity .6s var(--ease), transform .6s var(--ease); }
 .novel-body p.in { opacity: 1; transform: none; }
+.novel-body.poem { text-align: center; font-style: italic; line-height: 2; }
+.novel-body.poem p { margin-bottom: 2em; }
 body.sepia { --bg: #f4ecd8; --card: #fbf5e6; --ink: #433422; --line: #e0d4b8; }
 .paywall { max-width: 520px; margin: 50px auto; text-align: center; padding: 38px; animation: pop .5s var(--ease); }
 .paywall .big { font-size: 64px; animation: wiggle 2s infinite; }

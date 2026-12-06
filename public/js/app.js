@@ -1,6 +1,8 @@
 /* InkVerse SPA — vanilla JS, hash router. All user-supplied text goes through esc() before touching innerHTML. */
 (() => {
 const $ = (s, r = document) => r.querySelector(s);
+const isText = t => ['novel', 'magazine', 'poetry'].includes(t);
+const TYPE_CHIP = { comic: '🎨 Comic', novel: '📖 Web novel', magazine: '📰 Magazine', poetry: '🪶 Poetry' };
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = c => '$' + (c / 100).toFixed(2);
@@ -197,7 +199,7 @@ on(/^\/browse$/, async (m, p) => {
   const list = await api('/series?' + new URLSearchParams(Object.entries(f).filter(([, v]) => v)));
   const q = o => '#/browse?' + new URLSearchParams(Object.entries({ ...f, ...o }).filter(([, v]) => v));
   return `<div class="wrap"><div class="section-head" style="margin-top:0"><h2>Browse${f.q ? ` “${esc(f.q)}”` : ''}</h2><span class="muted">${list.length} results</span></div>
-  <div style="margin-bottom:10px">${[['', 'All'], ['comic', 'Comics'], ['novel', 'Web novels']].map(([v, t]) => `<a class="chip ${f.type === v ? 'active' : ''}" href="${q({ type: v })}">${t}</a>`).join('')}<span class="muted"> | </span>${[['trending', '🔥 Trending'], ['new', '🆕 Newest'], ['top', '⭐ Top rated']].map(([v, t]) => `<a class="chip ${f.sort === v ? 'active' : ''}" href="${q({ sort: v })}">${t}</a>`).join('')}</div>
+  <div style="margin-bottom:10px">${[['', 'All'], ['comic', 'Comics'], ['novel', 'Web novels'], ['magazine', 'Magazines'], ['poetry', 'Poetry']].map(([v, t]) => `<a class="chip ${f.type === v ? 'active' : ''}" href="${q({ type: v })}">${t}</a>`).join('')}<span class="muted"> | </span>${[['trending', '🔥 Trending'], ['new', '🆕 Newest'], ['top', '⭐ Top rated']].map(([v, t]) => `<a class="chip ${f.sort === v ? 'active' : ''}" href="${q({ sort: v })}">${t}</a>`).join('')}</div>
   <div style="margin-bottom:20px">${S.cfg.genres.map(g => `<a class="chip ${f.genre === g ? 'active' : ''}" href="${q({ genre: f.genre === g ? '' : g })}">${g}</a>`).join('')}</div>
   ${list.length ? `<div class="grid">${list.map(card).join('')}</div>` : '<div class="card"><h3>Nothing found 🕵️</h3><p class="muted">Try another search or genre.</p></div>'}</div>`;
 });
@@ -208,7 +210,7 @@ on(/^\/series\/(\d+)$/, async m => {
   const canRead = s.chapters.find(c => !c.scheduled);
   const cont = me?.progress ? s.chapters.find(c => c.id === me.progress) : null;
   const html = `<div class="wrap"><div class="s-head"><img class="cover" src="${esc(s.cover)}" alt="${esc(s.title)}">
-  <div><div class="row"><span class="chip active">${s.type === 'novel' ? '📖 Web novel' : '🎨 Comic'}</span>${s.mature ? '<span class="chip" style="background:#e5484d;color:#fff">18+</span>' : ''}<span class="chip">${esc(s.status)}</span><span class="chip">${s.schedule === 'weekly' ? '🗓 Weekly' : '📦 Batch release'}</span>${s.status === 'removed' ? '<span class="chip" style="background:#e5484d;color:#fff">REMOVED</span>' : ''}</div>
+  <div><div class="row"><span class="chip active">${TYPE_CHIP[s.type] || '🎨 Comic'}</span>${s.mature ? '<span class="chip" style="background:#e5484d;color:#fff">18+</span>' : ''}<span class="chip">${esc(s.status)}</span><span class="chip">${s.schedule === 'weekly' ? '🗓 Weekly' : '📦 Batch release'}</span>${s.status === 'removed' ? '<span class="chip" style="background:#e5484d;color:#fff">REMOVED</span>' : ''}</div>
   <h1 style="margin:10px 0 6px">${esc(s.title)}</h1><p class="muted">by <b>${esc(s.creator)}</b> · ${s.genres.map(esc).join(' · ') || '—'}</p>
   <div class="row" style="margin:14px 0"><span>★ <b>${s.rating || '—'}</b></span><span>❤️ <b id="lk">${s.likes}</b></span><span>👥 <b id="fl">${s.followers}</b></span><span>👁 <b>${s.views}</b></span><span>📚 <b>${s.chapter_count}</b> chapters</span></div>
   <p style="max-width:680px;margin-bottom:18px;white-space:pre-line">${esc(s.synopsis)}</p>
@@ -259,7 +261,7 @@ function channelModal(seriesId) {
 on(/^\/read\/(\d+)$/, async m => {
   const c = await api('/chapters/' + m[1]);
   const nav = `<div class="reader-bar" id="rbar"><a class="btn ghost small" href="#/series/${c.series_id}">← ${esc(c.series_title)}</a><b class="t">Ch. ${c.number}: ${esc(c.title)}${c.content ? ` <small class="muted" style="font-weight:500">· ${Math.max(1, Math.round(c.content.split(/\s+/).length / 230))} min read</small>` : ''}</b><span style="margin-left:auto" class="row">
-    ${c.type === 'novel' ? '<button class="btn ghost small" id="fm">A−</button><button class="btn ghost small" id="fp">A+</button><button class="btn ghost small" id="sp">☕ Sepia</button><button class="btn ghost small" id="as" title="Auto-scroll (S)">⏬ Auto-scroll</button>' : '<button class="btn ghost small" id="pm" title="Toggle paged mode (P)">📄 Paged mode</button>'}
+    ${isText(c.type) ? '<button class="btn ghost small" id="fm">A−</button><button class="btn ghost small" id="fp">A+</button><button class="btn ghost small" id="sp">☕ Sepia</button><button class="btn ghost small" id="as" title="Auto-scroll (S)">⏬ Auto-scroll</button>' : '<button class="btn ghost small" id="pm" title="Toggle paged mode (P)">📄 Paged mode</button>'}
     ${c.prev ? `<a class="btn ghost small" href="#/read/${c.prev}">‹ Prev</a>` : ''}${c.next ? `<a class="btn small" href="#/read/${c.next}">Next ›</a>` : ''}</span></div>`;
   if (c.locked) {
     const html = `${nav}<div class="paywall card"><div class="big">🔒</div><h2 class="display" style="font-size:34px">Early-access chapter</h2><p class="muted" style="margin:10px 0 18px">Unlock for <b>🪙 ${c.price_coins}</b> to read now${c.free_at ? `, or wait — it becomes free on <b>${new Date(c.free_at).toLocaleDateString()}</b>` : ''}. ${S.cfg.creatorShareUnlockPct}% supports the creator directly.</p>
@@ -274,7 +276,7 @@ on(/^\/read\/(\d+)$/, async m => {
     } };
   }
   const comments = await api(`/chapters/${c.id}/comments`);
-  const body = c.type === 'novel' ? `<article class="novel-body">${(c.content || '').split(/\n{2,}/).map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}</article>`
+  const body = isText(c.type) ? `<article class="novel-body ${c.type === 'poetry' ? 'poem' : ''}">${(c.content || '').split(/\n{2,}/).map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('')}</article>`
     : `<div class="comic" id="comic">${c.pages.map((p, i) => `<img loading="lazy" src="${esc(p)}" alt="Page ${i + 1}">`).join('')}</div><div class="row" id="pager" style="justify-content:center;margin:12px" hidden><button class="btn ghost small" id="pp">‹ Page</button><b id="pn"></b><button class="btn ghost small" id="pnx">Page ›</button></div>`;
   const note = c.author_note ? `<div class="card" style="max-width:760px;margin:24px auto 0;border-left:5px solid var(--green)"><b>✍️ Note from ${esc(c.creator)}</b><p style="margin-top:6px;white-space:pre-line">${esc(c.author_note)}</p></div>` : '';
   const reacts = `<div class="row" id="reacts" style="justify-content:center;margin:24px 0 0">${S.cfg.reactions.map(e => `<button class="chip ${c.mine?.includes(e) ? 'active' : ''}" data-e="${e}" style="font-size:18px">${e} <span>${c.reactions?.[e] || 0}</span></button>`).join('')}</div>`;
@@ -583,7 +585,7 @@ on(/^\/studio$/, async (m, p) => {
 on(/^\/studio\/new$/, async () => {
   if (!S.user || S.user.role === 'reader') throw new Error('Creators only.');
   const html = `<div class="wrap" style="max-width:720px"><div class="section-head" style="margin-top:0"><h2>New series</h2></div><form class="form card" id="nf">
-  <label>Title<input name="title" required maxlength="80"></label><label>Format<select name="type"><option value="comic">Comic (image pages)</option><option value="novel">Web novel (text)</option></select></label>
+  <label>Title<input name="title" required maxlength="80"></label><label>Format<select name="type"><option value="comic">Comic (image pages)</option><option value="novel">Web novel (text)</option><option value="magazine">Magazine (articles)</option><option value="poetry">Poetry (poems)</option></select></label>
   <label>Synopsis<textarea name="synopsis" maxlength="1500" required></textarea></label>
   <div><b style="font-size:13px">Genres (up to 4)</b><div style="margin-top:8px">${S.cfg.genres.map(g => `<label class="chip"><input type="checkbox" name="g" value="${g}" style="display:none">${g}</label>`).join('')}</div></div>
   <label>Release plan<select name="schedule"><option value="weekly">Weekly schedule (new chapter every 7 days)</option><option value="bulk">Batch release (publish many at once)</option></select></label>
@@ -599,7 +601,7 @@ on(/^\/studio\/new$/, async () => {
 on(/^\/studio\/series\/(\d+)$/, async m => {
   if (!S.user) throw Object.assign(new Error('Log in first'), { status: 401 });
   const s = await api('/series/' + m[1]); if (!s.own) throw new Error('This is not your series.');
-  const novel = s.type === 'novel';
+  const novel = isText(s.type);
   const pubFields = `<fieldset class="form" style="border:1px solid var(--line);border-radius:12px;padding:14px"><legend style="font-weight:700;font-size:13px">Release</legend>
     <label class="check"><input type="radio" name="publish_mode" value="now" ${s.schedule === 'bulk' ? 'checked' : ''}> Publish immediately</label>
     <label class="check"><input type="radio" name="publish_mode" value="weekly" ${s.schedule === 'weekly' ? 'checked' : ''}> Weekly — auto-schedule into the next free 7-day slot</label>
@@ -610,7 +612,7 @@ on(/^\/studio\/series\/(\d+)$/, async m => {
   <div class="row" style="margin-bottom:16px"><select id="st" class="chip">${['ongoing', 'hiatus', 'completed'].map(x => `<option ${s.status === x ? 'selected' : ''}>${x}</option>`).join('')}</select><span class="muted">${s.chapters.length} chapters (${s.chapters.filter(c => c.scheduled).length} scheduled)</span></div>
   ${tabsHtml([['one', novel ? 'Add chapter' : 'Upload chapter'], ...(novel ? [['bulk', 'Bulk import']] : []), ['list', 'Chapters']], 'one')}
   <section data-p="one"><form class="form card" id="cf"><label>Chapter title<input name="title" required maxlength="100"></label>
-  ${novel ? '<label>Text<textarea name="content" style="min-height:260px" required minlength="50"></textarea></label>' : '<div class="drop" id="drop"><label>Page images in reading order (PNG/JPG/WebP, vertical strips welcome)<input type="file" name="pages" accept="image/*" multiple required></label><small class="muted" id="fc"></small></div>'}
+  ${novel ? '<label>Text<textarea name="content" style="min-height:260px" required minlength="20"></textarea></label>' : '<div class="drop" id="drop"><label>Page images in reading order (PNG/JPG/WebP, vertical strips welcome)<input type="file" name="pages" accept="image/*" multiple required></label><small class="muted" id="fc"></small></div>'}
   <label>Author's note to readers (optional)<textarea name="author_note" maxlength="500" style="min-height:70px"></textarea></label>
   ${pubFields}<button class="btn">Publish / schedule chapter</button></form></section>
   ${novel ? `<section data-p="bulk" hidden><form class="form card" id="bf"><p class="muted">Paste many chapters at once. Start each with a line like <code># Chapter title</code>. With "Weekly" they're scheduled one per week.</p><textarea name="text" style="min-height:260px" placeholder="# The Beginning&#10;Once upon a time…&#10;&#10;# Chapter two&#10;…"></textarea>${pubFields.replace(/name="publish_at"/, 'name="publish_at_unused"')}<button class="btn">Import chapters</button></form></section>` : ''}

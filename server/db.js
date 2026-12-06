@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS series (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   creator_id INTEGER NOT NULL REFERENCES users(id),
   title TEXT NOT NULL,
-  type TEXT NOT NULL,                           -- comic | novel
+  type TEXT NOT NULL,                           -- comic | novel | magazine | poetry
   synopsis TEXT NOT NULL DEFAULT '',
   genres TEXT NOT NULL DEFAULT '',
   cover TEXT,
@@ -225,7 +225,7 @@ const RULES = {
   minCoinsPerChapter: 5,
   maxCoinsPerChapter: 100,
   maxFreeAfterDays: 60,
-  genres: ['Fantasy', 'Romance', 'Action', 'Sci-Fi', 'Horror', 'Comedy', 'Slice of Life', 'Mystery', 'Drama', 'Isekai', 'Superhero', 'Thriller'],
+  genres: ['Fantasy', 'Romance', 'Action', 'Sci-Fi', 'Horror', 'Comedy', 'Slice of Life', 'Mystery', 'Drama', 'Isekai', 'Superhero', 'Thriller', 'Poetry', 'Kids', 'Lifestyle', 'Science'],
   checkinRewards: [5, 5, 10, 10, 15, 15, 30],   // 7-day streak ladder (funded from platform's share)
   reactions: ['🔥', '😂', '😭', '😮', '❤️'],
   channelTags: ['general', 'spoilers', 'theories', 'fan-art', 'recs'],
