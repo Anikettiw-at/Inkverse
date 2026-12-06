@@ -28,7 +28,7 @@ services:
         generateValue: true
       - key: SEED_DEMO
         value: "true"
-      - key: ADMIN_EMAIL           # your admin login; also receives "UPI payment to verify" alerts (needs SMTP_* to email)
+      - key: ADMIN_EMAIL           # always an admin (on every boot and login); others request Admin/Creator and need approval. Also gets UPI alerts (needs SMTP_*)
         value: pt5602238@gmail.com
       - key: ADMIN_PASSWORD        # set this yourself in the Render dashboard (never commit it)
         sync: false

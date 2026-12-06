@@ -1,7 +1,7 @@
 // Showcase demo content: an illustrated comic, a novel, a magazine and a poetry collection, all original.
 // Added by title, so it is safe to run on every boot and on databases seeded before these existed.
 const { db } = require('./db');
-const { pagesOf, EPISODES } = require('./story-comic');
+const { pagesOf, EPISODES, STORIES } = require('./story-comic');
 const DAY = 24 * 3600 * 1000;
 
 const NOVEL = {
@@ -219,6 +219,12 @@ function run() {
     '/gen/story/cover.svg',
     Object.entries(EPISODES).map(([ep, e]) => ({ title: e.title, pages: pagesOf(ep), note: ep === '1' ? 'Thanks for reading our first episode! Leave a 🔥 if you want more Bolt.' : null })),
     { views: 8200 });
+  ensureSeries(kai, 'Bolt Ka Jugaad (Hinglish)', 'comic', 'Comedy,Kids,Hinglish',
+    'Gully cricket, ek fast bowler bimaar, aur ek robot jo cheating nahi karta. Chintu aur Bolt ki Hinglish comic — full masti, full jugaad!',
+    '/gen/s/jugaad/cover.svg', Object.entries(STORIES.jugaad.eps).map(([ep, e]) => ({ title: e.title, pages: pagesOf(ep, 'jugaad') })), { views: 6100 });
+  ensureSeries(nova, 'दिवाली की रोशनी (हिंदी कॉमिक)', 'comic', 'Kids,Drama,Hindi',
+    'दिवाली की रात अचानक बिजली चली जाती है। क्या चिंटू और उसका रोबोट दोस्त बोल्ट पूरी कॉलोनी को फिर से रोशन कर पाएँगे? एक प्यारी हिंदी कॉमिक।',
+    '/gen/s/diwali/cover.svg', Object.entries(STORIES.diwali.eps).map(([ep, e]) => ({ title: e.title, pages: pagesOf(ep, 'diwali') })), { views: 5300 });
   ensureSeries(kai, NOVEL.title, 'novel', NOVEL.genres, NOVEL.synopsis, null, NOVEL.chapters.map(([title, content]) => ({ title, content })), { views: 5400, status: 'completed' });
   ensureSeries(nova, MAGAZINE.title, 'magazine', MAGAZINE.genres, MAGAZINE.synopsis, null, MAGAZINE.chapters.map(([title, content]) => ({ title, content })), { views: 2600 });
   ensureSeries(kai, POETRY.title, 'poetry', POETRY.genres, POETRY.synopsis, null, POETRY.chapters.map(([title, content]) => ({ title, content })), { views: 1900, status: 'completed' });

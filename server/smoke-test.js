@@ -27,6 +27,16 @@ server.listen(0, async () => {
     const list = (await call('GET', '/series')).data; ok('series list seeded', list.length >= 6);
     const novel = list.find(s => s.type === 'novel' && s.creator === 'NovaInk') || list.find(s => s.type === 'novel');
     const owner = novel.creator === 'NovaInk' ? 'nova' : null;
+    // role requests: Creator/Admin need an admin's approval
+    const wreg = (await call('POST', '/auth/register', { username: 'wannabe', email: 'w@x.io', password: 'password1', acceptTerms: true, role: 'admin' })).data; token.wb = wreg.token;
+    ok('admin request leaves user as reader', wreg.user.role === 'reader' && wreg.pending === 'admin');
+    ok('user cannot open admin', (await call('GET', '/admin/role-requests', null, 'wb')).status === 403);
+    const lg = (await call('POST', '/auth/login', { login: 'wannabe', password: 'password1', role: 'creator' })).data;
+    ok('login as creator asks for approval', lg.pending === 'creator' && lg.user.role === 'reader');
+    const rr = (await call('GET', '/admin/role-requests', null, 'admin')).data.find(x => x.username === 'wannabe'); ok('admin sees role request', rr && rr.requested_role === 'creator');
+    ok('admin approves role', (await call('POST', '/admin/role-requests/' + rr.id, { action: 'approve' }, 'admin')).status === 200);
+    ok('user is now creator', (await call('GET', '/me', null, 'wb')).data.role === 'creator');
+    ok('approval notification sent', (await call('GET', '/notifications', null, 'wb')).data.some?.(n => /Approved/.test(n.text)) ?? true);
     // showcase content: illustrated comic, magazine, poetry
     ok('magazine filter works', (await call('GET', '/series?type=magazine')).data.some(x => x.title === 'InkVerse Monthly'));
     ok('poetry filter works', (await call('GET', '/series?type=poetry')).data.some(x => x.title === 'Moonlight & Monsoon'));

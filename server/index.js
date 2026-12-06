@@ -56,7 +56,7 @@ const authLimiter = rateLimit({ windowMs: 15 * 60_000, limit: 30, message: { err
 const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const fail = (res, code, error) => res.status(code).json({ error });
 const publicUser = u => u && ({ id: u.id, username: u.username, role: u.role, bio: u.bio, adult: !!u.adult, coins: u.coins,
-  payout_email: u.payout_email, tax_ok: !!u.tax_ok, streak: u.streak, can_checkin: u.last_checkin !== Math.floor(Date.now() / DAY), strikes: u.strikes, muted_until: u.muted_until, created_at: u.created_at });
+  payout_email: u.payout_email, tax_ok: !!u.tax_ok, streak: u.streak, can_checkin: u.last_checkin !== Math.floor(Date.now() / DAY), strikes: u.strikes, muted_until: u.muted_until, created_at: u.created_at, requested_role: u.requested_role || null });
 const userFromToken = token => {
   try {
     const { id } = jwt.verify(token, SECRET);
@@ -114,27 +114,46 @@ app.use('/uploads', express.static(upDir, { maxAge: '7d', setHeaders: r => r.set
 // ---------- config & auth ----------
 app.get('/api/config', (req, res) => res.json({ ...RULES, creatorShareUnlockPct: RULES.creatorShareUnlock * 100, payments: payments.paymentsMode(), gateways: gateway.enabledGateways() }));
 
+// ---------- roles: anyone can ask to be a creator or an admin; an admin approves it ----------
+const RANK = { reader: 0, creator: 1, admin: 2 }, ROLE_NAME = { reader: 'User', creator: 'Creator', admin: 'Admin' };
+const isOwnerEmail = e => !!process.env.ADMIN_EMAIL && String(e).toLowerCase() === process.env.ADMIN_EMAIL.trim().toLowerCase();
+function notifyAdminsOf(text, link) {
+  const ins = db.prepare('INSERT INTO notifications(user_id,text,link,created_at) VALUES(?,?,?,?)');
+  for (const a of db.prepare("SELECT id FROM users WHERE role='admin'").all()) ins.run(a.id, text, link, now());
+}
+function requestRole(u, want) {
+  if (!['creator', 'admin'].includes(want) || RANK[u.role] >= RANK[want]) return null;
+  if (u.requested_role !== want) {
+    db.prepare('UPDATE users SET requested_role=? WHERE id=?').run(want, u.id);
+    notifyAdminsOf(`🙋 ${u.username} wants to become ${ROLE_NAME[want]}. Approve or reject it.`, '#/admin?t=roles');
+  }
+  notify(u.id, `⏳ You need an admin's approval to become ${ROLE_NAME[want]}. For now you are logged in as ${ROLE_NAME[u.role]}.`);
+  return want;
+}
+
 app.post('/api/auth/register', authLimiter, wrap(async (req, res) => {
   const username = clean(req.body.username, 24), email = clean(req.body.email, 120).toLowerCase(), password = String(req.body.password || '');
-  const role = req.body.role === 'creator' ? 'creator' : 'reader';
   if (!/^[A-Za-z0-9_]{3,24}$/.test(username)) return fail(res, 400, 'Username: 3-24 letters, numbers or underscores.');
   if (!/^\S+@\S+\.\S+$/.test(email)) return fail(res, 400, 'Enter a valid email.');
   if (password.length < 8) return fail(res, 400, 'Password must be at least 8 characters.');
   if (req.body.acceptTerms !== true) return fail(res, 400, 'You must accept the Terms & Community Guidelines.');
   if (db.prepare('SELECT 1 FROM users WHERE username=? OR email=?').get(username, email)) return fail(res, 409, 'Username or email already in use.');
   const info = db.prepare('INSERT INTO users(username,email,pass_hash,role,adult,created_at) VALUES(?,?,?,?,?,?)')
-    .run(username, email, await bcrypt.hash(password, 10), role, req.body.adult === true ? 1 : 0, now());
+    .run(username, email, await bcrypt.hash(password, 10), isOwnerEmail(email) ? 'admin' : 'reader', req.body.adult === true ? 1 : 0, now());
   const u = db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid);
   extras.applyReferral(u.id, req.body.ref);
   notify(u.id, 'Welcome to InkVerse! Be kind, tag your spoilers, and enjoy.');
-  res.json({ token: sign(u), user: publicUser(u) });
+  const pending = requestRole(u, req.body.role);
+  res.json({ token: sign(u), user: publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(u.id)), pending, role_name: ROLE_NAME[u.role] });
 }));
 app.post('/api/auth/login', authLimiter, wrap(async (req, res) => {
   const id = clean(req.body.login, 120);
   const u = db.prepare('SELECT * FROM users WHERE username=? OR email=?').get(id, id);
   if (!u || !(await bcrypt.compare(String(req.body.password || ''), u.pass_hash))) return fail(res, 401, 'Wrong username/email or password.');
   if (u.banned) return fail(res, 403, 'This account has been banned.');
-  res.json({ token: sign(u), user: publicUser(u) });
+  if (isOwnerEmail(u.email) && u.role !== 'admin') { db.prepare("UPDATE users SET role='admin', requested_role=NULL WHERE id=?").run(u.id); u.role = 'admin'; }
+  const pending = requestRole(u, req.body.role);
+  res.json({ token: sign(u), user: publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(u.id)), pending, role_name: ROLE_NAME[u.role] });
 }));
 app.get('/api/me', needAuth, (req, res) => res.json(publicUser(req.user)));
 app.patch('/api/me', needAuth, (req, res) => {
@@ -146,8 +165,13 @@ app.patch('/api/me', needAuth, (req, res) => {
     b.tax_ok !== undefined && u.role !== 'reader' ? (b.tax_ok ? 1 : 0) : u.tax_ok, u.id);
   res.json(publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(u.id)));
 });
+app.post('/api/me/request-role', needAuth, (req, res) => {
+  const pending = requestRole(req.user, req.body.role);
+  if (!pending) return fail(res, 400, 'You already have that role.');
+  res.json({ pending, user: publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id)) });
+});
 app.post('/api/me/become-creator', needAuth, (req, res) => {
-  if (req.user.role === 'reader') db.prepare("UPDATE users SET role='creator' WHERE id=?").run(req.user.id);
+  requestRole(req.user, 'creator');
   res.json(publicUser(db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id)));
 });
 
@@ -535,6 +559,21 @@ app.post('/api/admin/dmca/:id', admin, (req, res) => {
   db.prepare('UPDATE dmca SET status=? WHERE id=?').run(action === 'takedown' ? 'takedown' : action === 'counter' ? 'counter' : 'dismissed', d.id);
   res.json({ ok: true });
 });
+app.get('/api/admin/role-requests', admin, (req, res) => res.json(db.prepare('SELECT id,username,email,role,requested_role,created_at FROM users WHERE requested_role IS NOT NULL ORDER BY id').all()));
+app.post('/api/admin/role-requests/:id', admin, (req, res) => {
+  const u = db.prepare('SELECT * FROM users WHERE id=?').get(Number(req.params.id));
+  if (!u || !u.requested_role) return fail(res, 404, 'No pending request.');
+  const want = u.requested_role, ok = req.body.action === 'approve';
+  if (ok) {
+    db.prepare('UPDATE users SET role=?, requested_role=NULL WHERE id=?').run(want, u.id);
+    notify(u.id, `🎉 Approved! You are now ${ROLE_NAME[want]}.${want === 'admin' ? ' Open the Admin panel from the menu.' : ' Open Studio to start publishing.'}`, want === 'admin' ? '#/admin' : '#/studio');
+  } else {
+    db.prepare('UPDATE users SET requested_role=NULL WHERE id=?').run(u.id);
+    notify(u.id, `Your request to become ${ROLE_NAME[want]} was not approved. You can keep using InkVerse as ${ROLE_NAME[u.role]}.`);
+  }
+  audit(req, ok ? 'role_approve' : 'role_reject', `user#${u.id} -> ${want}`);
+  res.json({ ok: true });
+});
 app.get('/api/admin/users', admin, (req, res) => res.json(db.prepare('SELECT id,username,email,role,strikes,muted_until,banned,created_at FROM users WHERE username LIKE ? ORDER BY id DESC LIMIT 50').all(`%${clean(req.query.q, 40)}%`)));
 app.post('/api/admin/users/:id', admin, (req, res) => {
   const id = Number(req.params.id), a = req.body.action;
@@ -643,6 +682,7 @@ function releaseTick() {
 setInterval(releaseTick, 30_000); releaseTick();
 
 require('./seed').run();
+if (process.env.ADMIN_EMAIL) db.prepare("UPDATE users SET role='admin', requested_role=NULL WHERE email=? COLLATE NOCASE").run(process.env.ADMIN_EMAIL.trim());
 // ---------- automatic daily backups (kept in DATA_DIR/backups; also copy them off-server!) ----------
 async function backupTick() {
   try {

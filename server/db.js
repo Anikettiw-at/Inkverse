@@ -162,6 +162,7 @@ CREATE TABLE IF NOT EXISTS password_resets (token_hash TEXT PRIMARY KEY, user_id
 function addColumn(table, col, def) {
   if (!db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
 }
+addColumn('users', 'requested_role', 'TEXT');                       // creator | admin, waiting for an admin
 addColumn('users', 'streak', 'INTEGER NOT NULL DEFAULT 0');
 addColumn('users', 'last_checkin', 'INTEGER NOT NULL DEFAULT 0');   // UTC day number
 addColumn('chapters', 'author_note', 'TEXT');
@@ -225,7 +226,7 @@ const RULES = {
   minCoinsPerChapter: 5,
   maxCoinsPerChapter: 100,
   maxFreeAfterDays: 60,
-  genres: ['Fantasy', 'Romance', 'Action', 'Sci-Fi', 'Horror', 'Comedy', 'Slice of Life', 'Mystery', 'Drama', 'Isekai', 'Superhero', 'Thriller', 'Poetry', 'Kids', 'Lifestyle', 'Science'],
+  genres: ['Fantasy', 'Romance', 'Action', 'Sci-Fi', 'Horror', 'Comedy', 'Slice of Life', 'Mystery', 'Drama', 'Isekai', 'Superhero', 'Thriller', 'Poetry', 'Kids', 'Lifestyle', 'Science', 'Hindi', 'Hinglish'],
   checkinRewards: [5, 5, 10, 10, 15, 15, 30],   // 7-day streak ladder (funded from platform's share)
   reactions: ['🔥', '😂', '😭', '😮', '❤️'],
   channelTags: ['general', 'spoilers', 'theories', 'fan-art', 'recs'],
